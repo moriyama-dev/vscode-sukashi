@@ -30,7 +30,7 @@ const EXPECTED = [
   'engine/openscad.cjs',
   'images/icon.png',
   'l10n/bundle.l10n.ja.json',
-  'launcher/windows.cjs',
+  'launcher/run.cjs',
   'licenses/GPL-2.0.txt',
   'licenses/GPL-3.0.txt',
   'package.json',

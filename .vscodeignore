@@ -3,7 +3,7 @@
 !dist/viewer.js
 !dist/viewer.css
 !engine/openscad.cjs
-!launcher/windows.cjs
+!launcher/run.cjs
 !l10n/**
 !package.json
 !package.nls.json

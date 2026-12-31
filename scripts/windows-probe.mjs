@@ -8,8 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const engine = path.join(repo, 'engine', 'openscad.cjs');
-const launcher = path.join(repo, 'launcher', 'windows.cjs');
-const prefix = process.platform === 'win32' ? [launcher, engine] : [engine];
+const prefix = [path.join(repo, 'launcher', 'run.cjs'), engine];
 const work = mkdtempSync(path.join(os.tmpdir(), 'sukashi-probe-'));
 
 function attempt(label, source) {

@@ -1,5 +1,5 @@
 import * as esbuild from 'esbuild';
-import { readdirSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 
 const production = process.argv.includes('--production');
 const watch = process.argv.includes('--watch');
@@ -20,6 +20,11 @@ const testEntries = (dir) =>
   readdirSync(dir)
     .filter((name) => name.endsWith('.test.ts'))
     .map((name) => `${dir}/${name}`);
+
+if (tests) {
+  // A test file that was renamed or removed must not run again from an old build.
+  rmSync('out/test', { recursive: true, force: true });
+}
 
 const configs = tests
   ? [

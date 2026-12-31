@@ -15,8 +15,8 @@ export interface Engine {
   /** The Manifold backend (fast) exists from the 2024 development builds on. */
   manifold: boolean;
   /**
-   * On Windows the built-in engine runs behind launcher/windows.cjs, which shows it
-   * C:\Users\me as /C:/Users/me. What it prints uses those paths and is turned back here.
+   * On Windows launcher/run.cjs shows the built-in engine C:\Users\me as /C:/Users/me.
+   * What the engine prints uses those paths and is turned back here.
    */
   unixLookingPaths?: boolean;
 }
@@ -29,9 +29,12 @@ export interface EngineResult {
 
 const MAX_OUTPUT = 512 * 1024;
 
-/** Where the launcher for Windows is, seen from the engine: engine/openscad.cjs and launcher/windows.cjs. */
-function windowsLauncher(bundledPath: string): string {
-  return path.join(path.dirname(bundledPath), '..', 'launcher', 'windows.cjs');
+/**
+ * The built-in engine is started through launcher/run.cjs, which tells it where the fonts
+ * are and, on Windows, translates paths. Seen from the engine: engine/openscad.cjs and launcher/run.cjs.
+ */
+function launcherFor(bundledPath: string): string {
+  return path.join(path.dirname(bundledPath), '..', 'launcher', 'run.cjs');
 }
 
 /** /C:/Users/me/box.scad -> C:/Users/me/box.scad and /UNC/server/share -> //server/share, wherever they stand in a text. */
@@ -55,7 +58,7 @@ export async function resolveEngine(options: { bundledPath: string; nativePath?:
     engine = {
       // Inside VS Code this is the editor's own executable. The variable makes it behave as plain Node.
       cmd: process.execPath,
-      prefix: windows ? [windowsLauncher(options.bundledPath), options.bundledPath] : [options.bundledPath],
+      prefix: [launcherFor(options.bundledPath), options.bundledPath],
       kind: 'wasm',
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
       version: '',
