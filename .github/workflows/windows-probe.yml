@@ -1,5 +1,5 @@
-# Temporary: shows how the bundled OpenSCAD behaves on Windows. Removed once the cause is known.
-name: Windows probe
+# Temporary: shows whether text() finds fonts with the bundled OpenSCAD. Removed once that is known.
+name: Font probe
 
 on:
   workflow_dispatch:
@@ -9,7 +9,11 @@ permissions:
 
 jobs:
   probe:
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
