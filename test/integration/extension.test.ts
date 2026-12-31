@@ -463,21 +463,27 @@ describe('Sukashi in VS Code', () => {
     await vscode.commands.executeCommand('vscode.openWith', uri, 'sukashi.viewer', vscode.ViewColumn.One);
     await until(() => viewerTab(uri)?.tab.isActive, 'the viewer to be in front');
     await vscode.commands.executeCommand('sukashi.moveToNewWindow');
-    await until(() => sukashi.viewerOf(uri)?.floating() && groups() === 2, 'the viewer to get a window');
-    assert.equal(viewerTab(uri)?.group.tabs.length, 1, 'the viewer is alone in it');
+    // The tabs are reported a moment after the window: wait for both.
+    await until(
+      () => sukashi.viewerOf(uri)?.floating() && groups() === 2 && viewerTab(uri)?.group.tabs.length === 1,
+      'the viewer to be alone in a window of its own',
+    );
     assert.equal(sukashi.viewerOf(uri)?.snapshot()?.status, 'ok', 'the model is still there');
     await vscode.commands.executeCommand('sukashi.moveToMainWindow');
-    await until(() => sukashi.viewerOf(uri)?.floating() === false && groups() === 1, 'the viewer to come back');
-    assert.ok(viewerTab(uri), 'the viewer is among the other editors again');
+    await until(
+      () => sukashi.viewerOf(uri)?.floating() === false && groups() === 1 && viewerTab(uri),
+      'the viewer to be among the other editors again',
+    );
 
     // The preview, with the window button of its page.
     await sukashi.fromPage({ type: 'move', to: 'newWindow' });
-    await until(() => sukashi.previewFloating() && groups() === 2, 'the preview to get a window');
-    assert.equal(previewGroup()?.tabs.length, 1, 'the preview is alone in it');
+    await until(
+      () => sukashi.previewFloating() && groups() === 2 && previewGroup()?.tabs.length === 1,
+      'the preview to be alone in a window of its own',
+    );
     assert.equal(state()?.status, 'ok');
     await sukashi.fromPage({ type: 'move', to: 'mainWindow' });
-    await until(() => !sukashi.previewFloating() && groups() === 1, 'the preview to come back');
-    assert.ok(previewGroup());
+    await until(() => !sukashi.previewFloating() && groups() === 1 && previewGroup(), 'the preview to come back');
 
     // Closing the viewer stops what ran behind it.
     const tab = viewerTab(uri)?.tab;
