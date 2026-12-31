@@ -105,14 +105,21 @@ export const DEFAULT_UI: UiPrefs = { views: true, actions: true, mouse: true };
 export interface Boot {
   strings: Record<string, string>;
   ui: UiPrefs;
+  /** True when the page is the viewer of one file: there is nothing to choose or to follow. */
+  fixed?: boolean;
 }
+
+/** Where the window button asks to be moved: a window of the page's own, or back among the other editors. */
+export type WindowPlace = 'newWindow' | 'mainWindow';
 
 export type HostMessage =
   | { type: 'state'; state: Snapshot; view: SavedView | null }
   | { type: 'mesh'; hash: string; data: Uint8Array | null }
   | { type: 'face'; part: string; hash: string; n: number; triangles: Uint32Array | null }
   | { type: 'copied'; text: string; ok: boolean }
-  | { type: 'saved'; what: 'stl' | '3mf'; path: string | null; error: string | null };
+  | { type: 'saved'; what: 'stl' | '3mf'; path: string | null; error: string | null }
+  | { type: 'opened'; error: string | null }
+  | { type: 'floating'; floating: boolean };
 
 export type ViewerMessage =
   | { type: 'ready'; webgl: boolean }
@@ -126,6 +133,8 @@ export type ViewerMessage =
   | { type: 'copy'; text: string }
   | { type: 'saveStl'; hash: string; name: string }
   | { type: 'export3mf' }
+  | { type: 'openInBambuStudio' }
+  | { type: 'move'; to: WindowPlace }
   | { type: 'addMark'; part: string; hash: string; triangle: number; point: Vec3 }
   | { type: 'removeMark'; part: string; n: number };
 

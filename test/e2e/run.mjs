@@ -590,6 +590,19 @@ try {
   await page.keyboard.press('Escape');
   ok('the whole model is saved as 3MF and a selected part as STL');
 
+  // The button for Bambu Studio: the page asks, and says so when the model was handed over.
+  assert.equal(await text('#btn-bambu'), 'Bambu Studio で開く');
+  await page.locator('#btn-bambu').click();
+  const handed = await waitFor(
+    () => harness.saved().find((file) => path.basename(file) === 'handed-second.3mf'),
+    'the file for Bambu Studio',
+  );
+  assert.equal((await readFile(handed)).subarray(0, 2).toString(), 'PK');
+  await waitForText('#modes', /Bambu Studio に渡しました/);
+  assert.equal(await page.locator('#btn-bambu').isDisabled(), false);
+  await shot('11b-bambu-studio');
+  ok('the model is handed to Bambu Studio with one click');
+
   // Other pages must not be able to drive the preview.
   const refused = await page.request.post(`${BASE}/api/open`, { data: { path: '/' } });
   assert.equal(refused.status(), 403);
@@ -921,6 +934,34 @@ try {
   await english.screenshot({ path: path.join(outDir, '18-english-help.png') });
   await english.close();
   ok('the page is complete in English');
+
+  // The window button asks the editor to move the page, and shows where the page is now.
+  assert.equal(await page.locator('#btn-window').getAttribute('title'), '新しいウィンドウへ移動');
+  await page.locator('#btn-window').click();
+  await waitFor(() => harness.moves().length === 1, 'the request to move');
+  await page.waitForFunction(() => document.body.classList.contains('floating'));
+  assert.equal(await page.locator('#btn-window').getAttribute('title'), 'メインウィンドウへ戻す');
+  assert.equal(await page.locator('#btn-window').getAttribute('aria-label'), 'メインウィンドウへ戻す');
+  await shot('19-window-button');
+  await page.locator('#btn-window').click();
+  await page.waitForFunction(() => !document.body.classList.contains('floating'));
+  assert.deepEqual(harness.moves(), ['newWindow', 'mainWindow']);
+  ok('the window button moves the page out and back');
+
+  // The viewer of one file: no list of files, and nothing about following in the settings.
+  const single = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  single.on('pageerror', (err) => pageErrors.push(String(err)));
+  await single.goto(`${BASE}/?lang=ja&fixed=1`);
+  await single.waitForFunction(() => window.__sukashi && window.__sukashi.modelVersion > 0, null, { timeout: 30000 });
+  assert.equal(await single.locator('#filebox').isVisible(), false);
+  assert.equal(await single.locator('#btn-path').isVisible(), true);
+  assert.doesNotMatch(await single.locator('#status').textContent(), /固定中|変更を追う/);
+  await single.locator('#btn-settings').click();
+  assert.equal(await single.locator('#follow').isVisible(), false);
+  assert.equal(await single.locator('#show-views').isVisible(), true);
+  await single.screenshot({ path: path.join(outDir, '19b-one-file.png') });
+  await single.close();
+  ok('the viewer of one file has no file list and no following');
 
   assert.deepEqual(pageErrors, [], 'the page logged errors');
   console.log(`\n${passed.length} checks passed. Screenshots: ${outDir}`);

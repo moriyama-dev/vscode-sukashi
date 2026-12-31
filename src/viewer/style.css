@@ -654,3 +654,20 @@ kbd {
     monospace;
   background: var(--surface);
 }
+
+/* The window button carries a picture; what it does is in its title. */
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 6px;
+}
+.icon-button svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+body.floating .when-docked,
+body:not(.floating) .when-floating,
+body.fixed .when-free {
+  display: none;
+}

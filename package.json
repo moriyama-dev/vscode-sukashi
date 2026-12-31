@@ -2,7 +2,7 @@
   "name": "vscode-sukashi",
   "displayName": "Sukashi: OpenSCAD Part Viewer",
   "description": "%description%",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "moriyama-dev",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -53,6 +53,18 @@
     }
   },
   "contributes": {
+    "customEditors": [
+      {
+        "viewType": "sukashi.viewer",
+        "displayName": "%customEditor.displayName%",
+        "priority": "option",
+        "selector": [
+          {
+            "filenamePattern": "*.scad"
+          }
+        ]
+      }
+    ],
     "commands": [
       {
         "command": "sukashi.openPreview",
@@ -76,6 +88,16 @@
         "category": "Sukashi"
       },
       {
+        "command": "sukashi.moveToNewWindow",
+        "title": "%command.moveToNewWindow.title%",
+        "category": "Sukashi"
+      },
+      {
+        "command": "sukashi.moveToMainWindow",
+        "title": "%command.moveToMainWindow.title%",
+        "category": "Sukashi"
+      },
+      {
         "command": "sukashi.showLog",
         "title": "%command.showLog.title%",
         "category": "Sukashi"
@@ -85,7 +107,7 @@
       "editor/title": [
         {
           "command": "sukashi.openPreview",
-          "when": "resourceExtname == .scad",
+          "when": "resourceExtname == .scad && activeCustomEditorId != 'sukashi.viewer'",
           "group": "navigation"
         }
       ],
@@ -117,6 +139,14 @@
         {
           "command": "sukashi.insertPartModule",
           "when": "resourceExtname == .scad"
+        },
+        {
+          "command": "sukashi.moveToNewWindow",
+          "when": "activeWebviewPanelId == 'sukashi.preview' || activeCustomEditorId == 'sukashi.viewer'"
+        },
+        {
+          "command": "sukashi.moveToMainWindow",
+          "when": "activeWebviewPanelId == 'sukashi.preview' || activeCustomEditorId == 'sukashi.viewer'"
         }
       ]
     },
@@ -133,6 +163,12 @@
           "default": "",
           "scope": "machine",
           "markdownDescription": "%config.openscadPath%"
+        },
+        "sukashi.bambuStudioPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%config.bambuStudioPath%"
         },
         "sukashi.localApi.enabled": {
           "type": "boolean",

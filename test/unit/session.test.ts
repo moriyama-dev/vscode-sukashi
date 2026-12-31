@@ -241,7 +241,14 @@ test('the whole model is written as one 3MF file', async () => {
 
 // ---- the bridge between a session and the page that draws it ----
 
-function connect(): { bridge: Bridge; posts: HostMessage[]; calls: string[]; views: Map<string, SavedView> } {
+let bambuStudioMissing = false;
+
+function connect(fixed = false): {
+  bridge: Bridge;
+  posts: HostMessage[];
+  calls: string[];
+  views: Map<string, SavedView>;
+} {
   const posts: HostMessage[] = [];
   const calls: string[] = [];
   const views = new Map<string, SavedView>();
@@ -259,14 +266,45 @@ function connect(): { bridge: Bridge; posts: HostMessage[]; calls: string[]; vie
       await write(target);
       return target;
     },
+    openInBambuStudio: async (name, write) => {
+      calls.push(`open ${name}`);
+      if (bambuStudioMissing) {
+        throw new Error('Bambu Studio was not found.');
+      }
+      const target = file(`handed-${name}.3mf`);
+      await write(target);
+      return target;
+    },
     loadView: (modelPath) => views.get(modelPath) ?? null,
     saveView: (modelPath, view) => void views.set(modelPath, view),
     saveUi: (ui) => void calls.push(`ui ${JSON.stringify(ui)}`),
     setFollow: (follow) => void calls.push(`follow ${String(follow)}`),
+    move: (to) => void calls.push(`move ${to}`),
     ready: (webgl) => void calls.push(`ready ${String(webgl)}`),
   };
-  return { bridge: new Bridge(session, (message) => posts.push(message), services), posts, calls, views };
+  const bridge = new Bridge(session, (message) => posts.push(message), services, undefined, fixed);
+  return { bridge, posts, calls, views };
 }
+
+test('the viewer of one file stays on that file, and its window button reaches the editor', async () => {
+  const { bridge, calls } = connect(true);
+  try {
+    const shown = session.snapshot().file;
+    assert.ok(shown);
+    const other = session.snapshot().files.find((entry) => entry.label !== shown);
+    assert.ok(other, 'there is another file that could be chosen');
+    await bridge.handle({ type: 'select', path: other.path });
+    await bridge.handle({ type: 'setFollow', follow: false });
+    await bridge.handle({ type: 'unpin' });
+    assert.equal(session.snapshot().file, shown);
+    await bridge.handle({ type: 'move', to: 'newWindow' });
+    await bridge.handle({ type: 'move', to: 'mainWindow' });
+    await bridge.handle({ type: 'move', to: 'somewhere' });
+    assert.deepEqual(calls, ['move newWindow', 'move mainWindow']);
+  } finally {
+    bridge.dispose();
+  }
+});
 
 test('the page gets the state when it starts, with the view it had of that model', async () => {
   const { bridge, posts, calls, views } = connect();
@@ -363,6 +401,27 @@ test('the page can ask for what a person can ask for, and nothing else', async (
     }
     assert.equal(session.snapshot().marks.length, 1);
   } finally {
+    bridge.dispose();
+  }
+});
+
+test('the model is written as 3MF for Bambu Studio, and the page hears how it went', async () => {
+  const { bridge, posts, calls } = connect();
+  try {
+    await bridge.handle({ type: 'openInBambuStudio' });
+    bambuStudioMissing = true;
+    await bridge.handle({ type: 'openInBambuStudio' });
+    assert.deepEqual(calls, ['open box', 'open box']);
+    assert.deepEqual(
+      posts.filter((message) => message.type === 'opened'),
+      [
+        { type: 'opened', error: null },
+        { type: 'opened', error: 'Bambu Studio was not found.' },
+      ],
+    );
+    assert.equal((await readFile(file('handed-box.3mf'))).subarray(0, 2).toString(), 'PK');
+  } finally {
+    bambuStudioMissing = false;
     bridge.dispose();
   }
 });

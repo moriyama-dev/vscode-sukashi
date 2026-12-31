@@ -225,6 +225,17 @@ export class Session {
     });
   }
 
+  /** Reads the marks again: another view of the same model has changed them. */
+  refreshMarks(): Promise<void> {
+    return this.run(async () => {
+      if (!this.good) {
+        return;
+      }
+      await this.resolveMarks();
+      this.broadcast();
+    });
+  }
+
   removeMark(part: string, n: number): Promise<void> {
     return this.run(async () => {
       if (!this.good) {

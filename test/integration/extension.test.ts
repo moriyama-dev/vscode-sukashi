@@ -19,6 +19,22 @@ interface Sukashi {
   fromPage(message: unknown): Promise<void>;
   chooseSaveTarget: (suggested: vscode.Uri, filters: Record<string, string[]>) => Thenable<vscode.Uri | undefined>;
   writeClipboard: (text: string) => Thenable<void>;
+  bambuStudio: {
+    find(configured: string): Promise<Program | null>;
+    start(program: Program, file: string): Promise<void>;
+  };
+  viewerOf(uri: vscode.Uri): {
+    snapshot(): Snapshot | null;
+    ready(): boolean | null;
+    floating(): boolean;
+    fromPage(message: unknown): Promise<void>;
+  } | null;
+  previewFloating(): boolean;
+}
+
+interface Program {
+  command: string;
+  args: string[];
 }
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
@@ -86,7 +102,15 @@ describe('Sukashi in VS Code', () => {
 
   it('adds its commands and costs nothing until it is used', async () => {
     const commands = await vscode.commands.getCommands(true);
-    for (const name of ['openPreview', 'showOnlyThisFile', 'followSavedFiles', 'insertPartModule', 'showLog']) {
+    for (const name of [
+      'openPreview',
+      'showOnlyThisFile',
+      'followSavedFiles',
+      'insertPartModule',
+      'moveToNewWindow',
+      'moveToMainWindow',
+      'showLog',
+    ]) {
       assert.ok(commands.includes(`sukashi.${name}`), `sukashi.${name} is registered`);
     }
     assert.equal(sukashi.currentSession(), null, 'no engine runs before the preview is opened');
@@ -255,6 +279,40 @@ describe('Sukashi in VS Code', () => {
     assert.equal(state()?.marks.length, 0);
   });
 
+  it('writes a 3MF file for Bambu Studio and starts it with that file', async () => {
+    // A stand-in takes the place of Bambu Studio, so that nothing opens on the screen.
+    const started: string[] = [];
+    const settings: string[] = [];
+    const original = sukashi.bambuStudio;
+    let installed = true;
+    sukashi.bambuStudio = {
+      find: (configured) => {
+        settings.push(configured);
+        return Promise.resolve(installed ? { command: 'stand-in', args: ['--open', '{file}'] } : null);
+      },
+      start: (program, target) => {
+        started.push(`${program.command} ${program.args.join(' ')} <- ${target}`);
+        return Promise.resolve();
+      },
+    };
+    try {
+      await sukashi.fromPage({ type: 'openInBambuStudio' });
+      assert.deepEqual(settings, [''], 'no path is set, so Sukashi looks for Bambu Studio itself');
+      assert.equal(started.length, 1);
+      const target = started[0].split(' <- ')[1];
+      assert.equal(started[0], `stand-in --open {file} <- ${target}`);
+      assert.equal(path.basename(target), 'enclosure.3mf');
+      assert.notEqual(path.dirname(target), path.dirname(file('enclosure.scad')), 'not among the models');
+      assert.equal((await readFile(target)).subarray(0, 2).toString(), 'PK');
+
+      installed = false;
+      await sukashi.fromPage({ type: 'openInBambuStudio' });
+      assert.equal(started.length, 1, 'nothing is started when Bambu Studio is not found');
+    } finally {
+      sukashi.bambuStudio = original;
+    }
+  });
+
   it('inserts the part() module once', async () => {
     await writeFile(file('plain.scad'), 'cube(3);\n');
     const document = await vscode.workspace.openTextDocument(file('plain.scad'));
@@ -307,6 +365,126 @@ describe('Sukashi in VS Code', () => {
     await until(() => sukashi.apiPort() === null, 'the local API to stop');
     await assert.rejects(request('GET', '/api/ping'), 'nothing listens any more');
     await config.update('localApi.port', undefined, vscode.ConfigurationTarget.Global);
+  });
+
+  /** The tab of the viewer of a file, with the group it is in. */
+  const viewerTab = (uri: vscode.Uri): { tab: vscode.Tab; group: vscode.TabGroup } | null => {
+    for (const group of vscode.window.tabGroups.all) {
+      for (const tab of group.tabs) {
+        const input: unknown = tab.input;
+        if (
+          input instanceof vscode.TabInputCustom &&
+          input.viewType === 'sukashi.viewer' &&
+          input.uri.toString() === uri.toString()
+        ) {
+          return { tab, group };
+        }
+      }
+    }
+    return null;
+  };
+  const previewGroup = (): vscode.TabGroup | null =>
+    vscode.window.tabGroups.all.find((group) =>
+      group.tabs.some((tab) => {
+        const input: unknown = tab.input;
+        return input instanceof vscode.TabInputWebview && input.viewType.endsWith('sukashi.preview');
+      }),
+    ) ?? null;
+  const groups = (): number => vscode.window.tabGroups.all.length;
+
+  it('opens a .scad file in a viewer of its own, which stays on that file', async () => {
+    const uri = vscode.Uri.file(file('second.scad'));
+    await writeFile(file('second.scad'), 'cube([23, 10, 5]);\n');
+    await shown('second.scad');
+    await vscode.commands.executeCommand('vscode.openWith', uri, 'sukashi.viewer', vscode.ViewColumn.One);
+    const viewer = await until(() => sukashi.viewerOf(uri), 'the viewer of second.scad');
+    const built = (): Snapshot | null => {
+      const now = viewer.snapshot();
+      return now && now.status === 'ok' && now.model ? now : null;
+    };
+    let now = await until(built, 'the model in the viewer');
+    assert.equal(now.file, 'second.scad');
+    assert.equal(now.pinned, true);
+    assert.equal(now.model?.parts.length, 1);
+    await until(() => viewer.ready() !== null, 'the page of the viewer');
+    assert.ok(viewerTab(uri), 'the file has a tab of the viewer');
+    assert.ok(sukashi.previewPanel(), 'the preview is still there');
+
+    // The page of a viewer cannot switch to another file, and a save elsewhere does not take it over.
+    await viewer.fromPage({ type: 'select', path: file('enclosure.scad') });
+    await viewer.fromPage({ type: 'unpin' });
+    await writeFile(file('enclosure.scad'), await readFile(path.join(REPO, 'examples', 'enclosure.scad')));
+    await shown('enclosure.scad');
+    assert.equal(viewer.snapshot()?.file, 'second.scad');
+
+    // Its own file is built again when it is saved, and the preview follows the same save.
+    const version = now.version;
+    await writeFile(file('second.scad'), 'cube([24, 10, 5]);\n');
+    now = await until(() => {
+      const next = built();
+      return next && next.version > version && next.updatedAt !== now.updatedAt ? next : null;
+    }, 'the viewer to build the new save');
+    await shown('second.scad', (preview) => preview.status === 'ok');
+
+    // Both pages show the same model: a mark put on one appears on the other.
+    const part = state()?.model?.parts[0];
+    assert.ok(part);
+    await sukashi.fromPage({ type: 'addMark', part: part.name, hash: part.hash, triangle: 0, point: [1, 1, 5] });
+    assert.equal(state()?.marks.length, 1);
+    await until(() => viewer.snapshot()?.marks.length === 1, 'the mark to show in the viewer');
+    await viewer.fromPage({ type: 'removeMark', part: part.name, n: 1 });
+    await until(() => state()?.marks.length === 0, 'the mark to go from the preview');
+
+    // An error in the model is listed once, although two pages found it.
+    await writeFile(file('second.scad'), 'cube([1, 2, 3);\n');
+    await until(
+      () => viewer.snapshot()?.status === 'error' && state()?.status === 'error' && state()?.file === 'second.scad',
+      'both pages to report the error',
+    );
+    const listed = sukashi.problems().filter(([where]) => where.fsPath === file('second.scad'));
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0][1].length, 1, 'two pages on one model say a thing once');
+    await writeFile(file('second.scad'), 'cube([24, 10, 5]);\n');
+    await until(() => viewer.snapshot()?.status === 'ok' && state()?.status === 'ok', 'both pages to build again');
+    assert.equal(sukashi.problems().filter(([where]) => where.fsPath === file('second.scad')).length, 0);
+  });
+
+  it('moves a viewer and the preview into a window of their own, and back', async () => {
+    const uri = vscode.Uri.file(file('second.scad'));
+    // Both share the first group with a text file, so that a group more means a window more.
+    const document = await vscode.workspace.openTextDocument(file('enclosure.scad'));
+    await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
+    const panel = sukashi.previewPanel();
+    assert.ok(panel);
+    panel.reveal(vscode.ViewColumn.One);
+    await until(() => panel.viewColumn === vscode.ViewColumn.One && groups() === 1, 'everything to be in one group');
+
+    // The viewer, with the commands. They act on the page in front, or else on the one used last.
+    await vscode.commands.executeCommand('vscode.openWith', uri, 'sukashi.viewer', vscode.ViewColumn.One);
+    await until(() => viewerTab(uri)?.tab.isActive, 'the viewer to be in front');
+    await vscode.commands.executeCommand('sukashi.moveToNewWindow');
+    await until(() => sukashi.viewerOf(uri)?.floating() && groups() === 2, 'the viewer to get a window');
+    assert.equal(viewerTab(uri)?.group.tabs.length, 1, 'the viewer is alone in it');
+    assert.equal(sukashi.viewerOf(uri)?.snapshot()?.status, 'ok', 'the model is still there');
+    await vscode.commands.executeCommand('sukashi.moveToMainWindow');
+    await until(() => sukashi.viewerOf(uri)?.floating() === false && groups() === 1, 'the viewer to come back');
+    assert.ok(viewerTab(uri), 'the viewer is among the other editors again');
+
+    // The preview, with the window button of its page.
+    await sukashi.fromPage({ type: 'move', to: 'newWindow' });
+    await until(() => sukashi.previewFloating() && groups() === 2, 'the preview to get a window');
+    assert.equal(previewGroup()?.tabs.length, 1, 'the preview is alone in it');
+    assert.equal(state()?.status, 'ok');
+    await sukashi.fromPage({ type: 'move', to: 'mainWindow' });
+    await until(() => !sukashi.previewFloating() && groups() === 1, 'the preview to come back');
+    assert.ok(previewGroup());
+
+    // Closing the viewer stops what ran behind it.
+    const tab = viewerTab(uri)?.tab;
+    assert.ok(tab);
+    await vscode.window.tabGroups.close(tab);
+    await until(() => sukashi.viewerOf(uri) === null, 'the viewer to be gone');
+    assert.ok(sukashi.currentSession(), 'the preview runs on');
   });
 
   it('stops the engine when the preview is closed', async () => {

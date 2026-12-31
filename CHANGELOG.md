@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 - 2026-12-31
+
+- **Open in Bambu Studio**: a button in the preview makes a 3MF file of the whole model and opens it in Bambu Studio. `sukashi.bambuStudioPath` says where Bambu Studio is when Sukashi does not find it.
+- **Sukashi 3D Viewer**: a `.scad` file can be opened with Sukashi as its editor (**Open With…**), so that its tab is the model. Several files can be open at once. The README shows the setting that makes this happen on every click.
+- **Move to New Window**: a button in the preview and in every viewer, and two commands, move the page into a window of its own and back.
+- The Problems panel lists a problem once when two pages show the same model, and a mark put on one page appears on the other.
+- When OpenSCAD cannot be started, the page says why even when it was opened later.
+
 ## 0.1.0 - 2026-12-31
 
 First version as an editor extension. Sukashi was a small local web app before; this is the same viewer inside VS Code and VSCodium.

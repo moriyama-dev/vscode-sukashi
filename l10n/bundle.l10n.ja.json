@@ -6,6 +6,10 @@
   "Copy the full path of this file\n{0}": "このファイルの場所（絶対パス）をコピーする\n{0}",
   "Save 3MF": "3MF を保存",
   "Save the whole model as one 3MF file, for a slicer": "全体を 3MF で保存（スライサー用）",
+  "Open in Bambu Studio": "Bambu Studio で開く",
+  "Make a 3MF file of the whole model and open it in Bambu Studio": "全体を 3MF にして、Bambu Studio で開きます",
+  "Move to New Window": "新しいウィンドウへ移動",
+  "Move Back to Main Window": "メインウィンドウへ戻す",
   "Settings": "設定",
   "Settings: switching files, and the hints on screen": "設定（ファイルの切り替え、画面に出す案内）",
   "List of controls (?)": "操作の一覧（?）",
@@ -132,6 +136,7 @@
   "Copied: {0}": "コピーしました：{0}",
   "Could not copy: {0}": "コピーできませんでした：{0}",
   "Saved: {0}": "保存しました：{0}",
+  "Handed to Bambu Studio. Its window opens in a moment.": "Bambu Studio に渡しました。まもなくウィンドウが開きます。",
   "Marked {0}. Press its ID in the parts list to copy it.": "{0} の印を付けました。パーツの一覧の ID を押すとコピーできます",
   "Click on a part to mark a face": "面に印を付けるには、パーツの上をクリックしてください",
   "Show or hide": "表示する／隠す",
@@ -151,6 +156,7 @@
   "Click a face to mark it (M or Esc to stop)": "印を付ける面をクリック（M か Esc で終わる）",
   "The 3MF file could not be saved.\n{0}": "3MF を保存できませんでした。\n{0}",
   "The STL file could not be saved.\n{0}": "STL を保存できませんでした。\n{0}",
+  "The model could not be opened in Bambu Studio.\n{0}": "Bambu Studio で開けませんでした。\n{0}",
   "This preview needs WebGL, which is not available here.": "この表示には WebGL が必要ですが、ここでは使えません。",
   "flat face": "平らな面",
   "curved surface": "曲面",
@@ -168,5 +174,10 @@
   "Sukashi could not start OpenSCAD: {0}": "Sukashi が OpenSCAD を起動できませんでした：{0}",
   "Sukashi: saving {0}": "Sukashi：{0} を保存しています",
   "Sukashi answers tools on this computer at http://127.0.0.1:{0} (setting: sukashi.localApi.enabled)": "Sukashi が、このパソコンの中のツールに http://127.0.0.1:{0} で応答しています（設定：sukashi.localApi.enabled）",
-  "Sukashi cannot listen on port {0}: another program uses it. Choose another port in the setting \"sukashi.localApi.port\".": "Sukashi はポート {0} を使えません（ほかのプログラムが使っています）。設定「sukashi.localApi.port」で別のポートを選んでください。"
+  "Sukashi cannot listen on port {0}: another program uses it. Choose another port in the setting \"sukashi.localApi.port\".": "Sukashi はポート {0} を使えません（ほかのプログラムが使っています）。設定「sukashi.localApi.port」で別のポートを選んでください。",
+  "Bambu Studio was not found at {0}. Check the setting \"sukashi.bambuStudioPath\".": "{0} に Bambu Studio が見つかりません。設定「sukashi.bambuStudioPath」を確かめてください。",
+  "Bambu Studio was not found on the computer this folder is on. Use \"Save 3MF\" and open the file on your own computer.": "このフォルダーがあるコンピューターには Bambu Studio が見つかりません。「3MF を保存」で保存して、手元のコンピューターで開いてください。",
+  "Bambu Studio was not found on this computer. Install it, or put its path in the setting \"sukashi.bambuStudioPath\".": "このコンピューターに Bambu Studio が見つかりません。インストールするか、設定「sukashi.bambuStudioPath」にパスを入れてください。",
+  "Sukashi: opening {0} in Bambu Studio": "Sukashi：{0} を Bambu Studio で開いています",
+  "Sukashi shows .scad files that are on a disk. This one is not.": "Sukashi が表示できるのは、ディスク上にある .scad ファイルです。このファイルはディスク上にありません。"
 }

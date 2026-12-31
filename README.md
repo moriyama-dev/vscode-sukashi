@@ -18,6 +18,9 @@ Found a problem or have an idea? [Open an issue on GitHub](https://github.com/mo
 - **Marks on faces.** Point at one face of a part and it gets its own ID (`P9-1`). Copying it gives a full description of the face: which part, which way it looks, where it is and how large it is.
 - **Errors in the Problems panel.** OpenSCAD's errors and warnings appear on the line they are about. The last shape that worked stays on screen.
 - **Export.** Save the whole model as 3MF for your slicer, or one part as STL.
+- **Open in Bambu Studio.** One button makes a 3MF file of the whole model and opens it in Bambu Studio.
+- **A viewer for `.scad` files.** Open a `.scad` file with Sukashi as its editor and its tab is the 3D model, the way a picture opens as a picture.
+- **A window of its own.** A button moves the preview or a viewer into its own window, for example on another screen, and back.
 - **A local API for tools**, off by default: an AI coding agent or a script can read whether the last save built and what an ID stands for.
 
 ## Install
@@ -52,6 +55,33 @@ Both editors install new versions by themselves.
 3. Edit and save. The preview follows.
 
 The preview shows the `.scad` file that was saved last. To keep it on one file, right-click the file and choose **Sukashi: Show Only This File in the Preview**. **Sukashi: Follow Saved Files in the Preview** lets go of it again.
+
+### Open a file as a model
+
+The preview above follows your work. A **viewer** is the other way to look: it is the editor of one `.scad` file, and stays on that file.
+
+- Right-click a `.scad` file, choose **Open With…**, then **Sukashi 3D Viewer**.
+- To get the viewer every time you click a `.scad` file, add this to your settings (`settings.json`). **Open With…** → **Text Editor** still opens the code.
+
+```json
+"workbench.editorAssociations": {
+  "*.scad": "sukashi.viewer"
+}
+```
+
+Several files can be open in viewers at once, each in its own tab. A viewer is built again when its file, or a file it reads, is saved.
+
+### A window of its own
+
+The button with the arrow, at the top right of the preview and of every viewer, moves that page into a window of its own. Put it on another screen and keep the editor where it was. The same button brings it back. The commands are **Sukashi: Move to New Window** and **Sukashi: Move Back to Main Window**.
+
+### Open in Bambu Studio
+
+**Open in Bambu Studio** at the top of the page makes a 3MF file of the whole model and starts Bambu Studio with it. The file is kept with the data of the extension, not among your models; use **Save 3MF** when you want the file itself.
+
+Sukashi looks for Bambu Studio where it is normally installed: on the `PATH` or as a Flatpak on Linux, in `Applications` on macOS, under `Program Files` on Windows. If yours is somewhere else, put its path in the setting `sukashi.bambuStudioPath`. The button was tried with the Flatpak on Linux; on macOS and Windows it has not been tried on a real computer yet.
+
+Bambu Studio is a product of Bambu Lab. Sukashi is not affiliated with Bambu Lab.
 
 ### Name the parts
 
@@ -126,6 +156,8 @@ curl -s http://127.0.0.1:4780/api/parts
 curl -s -X POST -H 'X-Sukashi: 1' -d '{"path": "/full/path/model.scad"}' http://127.0.0.1:4780/api/open
 ```
 
+The API speaks for the preview. A file that is open in a viewer of its own is not what it reports; `POST /api/open` shows a file in the preview.
+
 The API listens on `127.0.0.1` only, so nothing outside the computer can reach it, and it refuses requests that come from web pages. Anything else running under your user account on the same computer can read it, which is why it is off until you turn it on. With several editor windows open, the first window answers.
 
 ## Settings
@@ -134,6 +166,7 @@ The API listens on `127.0.0.1` only, so nothing outside the computer can reach i
 | -------------------------- | ------- | ----------------------------------------------------------- |
 | `sukashi.followSavedFiles` | on      | Switch the preview to whichever `.scad` file was saved last |
 | `sukashi.openscadPath`     | empty   | An OpenSCAD program to use instead of the built-in one      |
+| `sukashi.bambuStudioPath`  | empty   | Where Bambu Studio is, when Sukashi does not find it itself |
 | `sukashi.localApi.enabled` | off     | Answer tools on this computer over HTTP                     |
 | `sukashi.localApi.port`    | `4780`  | The port of the local API                                   |
 
@@ -143,7 +176,7 @@ The API listens on `127.0.0.1` only, so nothing outside the computer can reach i
 - **Text.** `text()` uses the fonts installed on the computer. With the built-in OpenSCAD, a model that uses `text()` takes a few seconds longer to build. A native OpenSCAD set in `sukashi.openscadPath` does not have that delay.
 - **Where IDs and marks are kept.** Outside your project, in one folder per user, so that VS Code and VSCodium show the same IDs: `~/.local/state/sukashi` on Linux, `~/Library/Application Support/sukashi` on macOS, `%LOCALAPPDATA%\sukashi` on Windows. Set the environment variable `SUKASHI_STATE_DIR` to use another folder.
 - **Remote folders.** With Remote-SSH, WSL or a dev container, the extension runs where the files are.
-- **Cost when idle.** Nothing runs until you open the preview (or turn on the local API), and it stops when you close the preview.
+- **Cost when idle.** Nothing runs until you open the preview or a viewer (or turn on the local API), and it stops when you close them.
 
 ## Licence
 

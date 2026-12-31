@@ -6,7 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { HostMessage, SavedView, Snapshot, UiPrefs, Vec3 } from '../shared/protocol';
+import type { HostMessage, SavedView, Snapshot, UiPrefs, Vec3, WindowPlace } from '../shared/protocol';
 import type { Session } from './session';
 import { isRecord, type Log } from './state-file';
 
@@ -17,10 +17,14 @@ export interface BridgeServices {
     suggested: { name: string; ext: 'stl' | '3mf'; near: string },
     write: (target: string) => Promise<void>,
   ): Promise<string | null>;
+  /** Writes the model where Bambu Studio can read it, then starts Bambu Studio with it. Returns the place. */
+  openInBambuStudio(name: string, write: (target: string) => Promise<void>): Promise<string>;
   loadView(modelPath: string): SavedView | null;
   saveView(modelPath: string, view: SavedView): void;
   saveUi(ui: UiPrefs): void;
   setFollow(follow: boolean): void;
+  /** Moves the page into a window of its own, or back among the other editors. */
+  move?(to: WindowPlace): void;
   /** The page has started. `webgl` is false when it cannot draw. */
   ready?(webgl: boolean): void;
 }
@@ -64,6 +68,11 @@ export function safeFileName(name: string): string {
   return cleaned || 'part';
 }
 
+/** The name of a model's file without its ending, safe as a file name. */
+function modelName(modelPath: string): string {
+  return safeFileName(path.basename(modelPath, path.extname(modelPath)));
+}
+
 export class Bridge {
   private readonly subscription: { dispose(): void };
 
@@ -72,6 +81,8 @@ export class Bridge {
     private readonly post: (message: HostMessage) => void,
     private readonly services: BridgeServices,
     private readonly log: Log = () => {},
+    /** True for the viewer of one file: the page cannot switch to another file. */
+    private readonly fixed = false,
   ) {
     this.subscription = session.onDidChange((state) => this.sendState(state));
   }
@@ -123,15 +134,28 @@ export class Bridge {
         return;
       }
       case 'select':
-        if (typeof message.path === 'string' && session.snapshot().files.some((file) => file.path === message.path)) {
+        if (
+          !this.fixed &&
+          typeof message.path === 'string' &&
+          session.snapshot().files.some((file) => file.path === message.path)
+        ) {
           await session.show(message.path);
         }
         return;
       case 'setFollow':
-        this.services.setFollow(message.follow === true);
+        if (!this.fixed) {
+          this.services.setFollow(message.follow === true);
+        }
         return;
       case 'unpin':
-        await session.unpin();
+        if (!this.fixed) {
+          await session.unpin();
+        }
+        return;
+      case 'move':
+        if (message.to === 'newWindow' || message.to === 'mainWindow') {
+          this.services.move?.(message.to);
+        }
         return;
       case 'saveView': {
         const view = parseView(message.view);
@@ -159,6 +183,9 @@ export class Bridge {
         return;
       case 'export3mf':
         await this.export3mf();
+        return;
+      case 'openInBambuStudio':
+        await this.openInBambuStudio();
         return;
       case 'addMark':
         if (typeof message.part === 'string' && typeof message.hash === 'string' && isVec3(message.point)) {
@@ -203,13 +230,30 @@ export class Bridge {
       return;
     }
     try {
-      const name = safeFileName(path.basename(model.path, path.extname(model.path)));
-      const saved = await this.services.saveFile({ name, ext: '3mf', near: model.path }, (target) =>
-        this.session.exportModel(target),
+      const saved = await this.services.saveFile(
+        { name: modelName(model.path), ext: '3mf', near: model.path },
+        (target) => this.session.exportModel(target),
       );
       this.post({ type: 'saved', what: '3mf', path: saved, error: null });
     } catch (err) {
       this.post({ type: 'saved', what: '3mf', path: null, error: (err as Error).message });
+    }
+  }
+
+  private async openInBambuStudio(): Promise<void> {
+    const model = this.session.snapshot().model;
+    if (!model) {
+      this.post({ type: 'opened', error: 'No model has been built yet.' });
+      return;
+    }
+    try {
+      const opened = await this.services.openInBambuStudio(modelName(model.path), (target) =>
+        this.session.exportModel(target),
+      );
+      this.log(`Bambu Studio was started with ${opened}`);
+      this.post({ type: 'opened', error: null });
+    } catch (err) {
+      this.post({ type: 'opened', error: (err as Error).message });
     }
   }
 }

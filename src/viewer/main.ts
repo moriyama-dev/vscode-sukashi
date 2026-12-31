@@ -33,6 +33,9 @@ const vscode = acquireVsCodeApi();
 const send = (message: ViewerMessage): void => vscode.postMessage(message);
 
 const boot = JSON.parse(document.body.dataset.boot || '{}') as Boot;
+/** The viewer of one file: there is no other file to switch to. */
+const fixed = boot.fixed === true;
+document.body.classList.toggle('fixed', fixed);
 
 /** The text for a key, in the user's language, with {0}, {1}, ... filled in. */
 function t(key: StringKey, ...args: (string | number)[]): string {
@@ -1407,6 +1410,25 @@ $('#btn-export').addEventListener('click', () => {
   send({ type: 'export3mf' });
 });
 
+// The window button: into a window of the page's own, or back among the other editors.
+let floating = false;
+function showFloating(value: boolean): void {
+  floating = value;
+  document.body.classList.toggle('floating', floating);
+  const label = floating ? t('window.main') : t('window.new');
+  $('#btn-window').title = label;
+  $('#btn-window').setAttribute('aria-label', label);
+}
+showFloating(false);
+$('#btn-window').addEventListener('click', () => {
+  send({ type: 'move', to: floating ? 'mainWindow' : 'newWindow' });
+});
+
+$('#btn-bambu').addEventListener('click', () => {
+  $<HTMLButtonElement>('#btn-bambu').disabled = true; // until the extension answers
+  send({ type: 'openInBambuStudio' });
+});
+
 // ---- file picker -------------------------------------------------------------
 
 // A plain <select> cuts a long file name short, so the picker is a button that
@@ -1521,7 +1543,7 @@ function applyState(state: Snapshot, savedView: SavedView | null): void {
   const files =
     current && !state.files.some((file) => file.path === current.path) ? [current, ...state.files] : state.files;
   renderFiles(files, current);
-  $('#filebox').hidden = !current;
+  $('#filebox').hidden = !current || fixed;
   $('#btn-path').hidden = !shownPath;
   $('#btn-path').title = t('path.copy.title', shownPath);
   $<HTMLInputElement>('#follow').checked = state.follow;
@@ -1540,7 +1562,7 @@ function applyState(state: Snapshot, savedView: SavedView | null): void {
     const time = state.updatedAt ? new Date(state.updatedAt).toLocaleTimeString(undefined, { hour12: false }) : '';
     const seconds = (state.ms / 1000).toFixed(1);
     // Following is the normal state and its switch sits in the settings, so only the exception is spelled out.
-    const stays = state.pinned ? t('status.pinned') : state.follow ? '' : t('status.nofollow');
+    const stays = fixed ? '' : state.pinned ? t('status.pinned') : state.follow ? '' : t('status.nofollow');
     status.textContent = t('status.ok', time, seconds, state.model.parts.length, stays);
   } else {
     status.textContent = t('status.waiting');
@@ -1630,6 +1652,17 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         showError(t(message.what === '3mf' ? 'error.3mf' : 'error.stl', message.error));
       } else if (message.path) {
         hint(t('hint.saved', message.path));
+      }
+      break;
+    case 'floating':
+      showFloating(message.floating);
+      break;
+    case 'opened':
+      $<HTMLButtonElement>('#btn-bambu').disabled = false;
+      if (message.error) {
+        showError(t('error.bambu', message.error));
+      } else {
+        hint(t('hint.opened'));
       }
       break;
   }

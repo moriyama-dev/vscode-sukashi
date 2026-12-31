@@ -39,6 +39,8 @@ export interface Harness {
   copied(): string | null;
   /** The files written through a save dialog, in order. */
   saved(): string[];
+  /** Where the window button asked to be moved, in order. */
+  moves(): string[];
   close(): Promise<void>;
 }
 
@@ -115,6 +117,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
   let ui: UiPrefs = { ...DEFAULT_UI };
   let copied: string | null = null;
   const saved: string[] = [];
+  const moves: string[] = [];
   const bridges = new Map<string, Bridge>();
 
   const connect = (res: http.ServerResponse): Bridge =>
@@ -140,12 +143,24 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
           saved.push(target);
           return target;
         },
+        openInBambuStudio: async (name, write) => {
+          await mkdir(options.saveDir, { recursive: true });
+          const target = path.join(options.saveDir, `handed-${name}.3mf`);
+          await write(target);
+          saved.push(target);
+          return target;
+        },
         loadView: (modelPath) => views.get(modelPath) ?? null,
         saveView: (modelPath, view) => void views.set(modelPath, view),
         saveUi: (prefs) => {
           ui = prefs;
         },
         setFollow: (follow) => session.setFollow(follow),
+        // The editor would move the page and tell it where it is now.
+        move: (to) => {
+          moves.push(to);
+          res.write(`data: ${encode({ type: 'floating', floating: to === 'newWindow' })}\n\n`);
+        },
       },
     );
 
@@ -161,7 +176,11 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
           renderPage({
             scriptSrc: '/viewer.js',
             styleSrc: '/viewer.css',
-            boot: { strings: viewerStrings((english) => bundle?.[english] ?? english), ui },
+            boot: {
+              strings: viewerStrings((english) => bundle?.[english] ?? english),
+              ui,
+              fixed: url.searchParams.get('fixed') === '1',
+            },
             lang,
             before: SHIM,
           }),
@@ -226,6 +245,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
     session,
     copied: () => copied,
     saved: () => [...saved],
+    moves: () => [...moves],
     close: async () => {
       for (const bridge of bridges.values()) {
         bridge.dispose();

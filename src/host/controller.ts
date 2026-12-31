@@ -4,23 +4,36 @@
 // the local API), so the extension costs nothing until then.
 
 import { randomBytes } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import * as vscode from 'vscode';
 
 import { Bridge, type BridgeServices } from '../core/bridge';
 import { PART_MODULE } from '../core/builder';
-import { resolveEngine } from '../core/engine';
-import { openIdStore } from '../core/ids';
+import { type Engine, resolveEngine } from '../core/engine';
+import { type IdStore, openIdStore } from '../core/ids';
 import { IDLE, isSukashiListening, type LocalApi, startLocalApi } from '../core/local-api';
-import { openMarkStore } from '../core/marks';
+import { type MarkStore, openMarkStore } from '../core/marks';
 import { renderPage, viewerStrings } from '../core/page';
 import { parseProblems, type Problem } from '../core/problems';
 import { Session } from '../core/session';
+import { findBambuStudio, type Program, startProgram } from '../core/slicer';
 import { defaultStateDir } from '../core/state-file';
-import { DEFAULT_UI, type HostMessage, type SavedView, type Snapshot, type UiPrefs } from '../shared/protocol';
+import {
+  DEFAULT_UI,
+  type HostMessage,
+  type SavedView,
+  type Snapshot,
+  type UiPrefs,
+  type WindowPlace,
+} from '../shared/protocol';
 import { WorkspaceSource } from './workspace-source';
 
 export const VIEW_TYPE = 'sukashi.preview';
+/** The viewer of one file: what a .scad file opens in when Sukashi is chosen as its editor. */
+export const EDITOR_TYPE = 'sukashi.viewer';
+/** How long a page may take to become the active editor, or to arrive in another window. */
+const MOVE_MS = 3000;
 const VIEWS_KEY = 'views';
 const UI_KEY = 'ui';
 const MAX_VIEWS = 200;
@@ -30,21 +43,85 @@ function scadPath(uri: vscode.Uri | undefined): string | null {
   return uri?.scheme === 'file' && uri.fsPath.toLowerCase().endsWith('.scad') ? uri.fsPath : null;
 }
 
-interface Connection {
-  panel: vscode.WebviewPanel;
-  bridge: Promise<Bridge>;
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** One page that draws a model: the preview, or the viewer of one file. */
+class Screen {
+  bridge: Promise<Bridge> = Promise.reject(new Error('not connected'));
+  /** The session of a viewer of one file, while it is being started and once it runs. The preview uses the controller's. */
+  session: Promise<Session> | null = null;
+  live: Session | null = null;
+  /** Stands for the latest start of that session. */
+  run: object | null = null;
+  watch: { dispose(): void } | null = null;
+  /** Whether the page was given a window of its own, and has not been moved by hand since. */
+  floating = false;
+  /** The column the page was in before that. */
+  origin: vscode.ViewColumn | undefined;
+  /** Whether the page can draw; null until it has started. */
+  webgl: boolean | null = null;
+  private started = false;
+  private reloadExpectedUntil = 0;
+  private column: vscode.ViewColumn | undefined;
+  private wasHidden = false;
+
+  constructor(
+    readonly panel: vscode.WebviewPanel,
+    /** The file this page is the editor of, or null for the preview. */
+    readonly uri: vscode.Uri | null,
+  ) {
+    this.bridge.catch(() => undefined);
+    panel.onDidChangeViewState(() => {
+      if (!panel.visible) {
+        this.wasHidden = true;
+      }
+    });
+  }
+
+  post(message: HostMessage): void {
+    void this.panel.webview.postMessage(message);
+  }
+
+  /** The editor loads the page anew when it changes windows. Called before a move that was asked for. */
+  expectReload(): void {
+    this.reloadExpectedUntil = Date.now() + MOVE_MS;
+  }
+
+  /** The page has started, for the first time or again. */
+  pageStarted(): void {
+    const column = this.panel.viewColumn;
+    if (this.started && Date.now() > this.reloadExpectedUntil && !(this.wasHidden && column === this.column)) {
+      // Loaded again without being hidden in between: the user moved it to another window.
+      // Which window it is in now cannot be told, so it counts as an ordinary tab again.
+      this.floating = false;
+    }
+    this.started = true;
+    this.wasHidden = false;
+    this.column = column;
+    this.tellFloating();
+  }
+
+  tellFloating(): void {
+    this.post({ type: 'floating', floating: this.floating });
+  }
 }
 
 export class Controller implements vscode.Disposable {
   private starting: Promise<Session> | null = null;
   private session: Session | null = null;
   private sessionWatch: { dispose(): void } | null = null;
-  private connection: Connection | null = null;
+  private connection: Screen | null = null;
+  /** The viewers of single files, one per open tab. */
+  private readonly viewers = new Set<Screen>();
+  private lastActive: Screen | null = null;
+  private engine: Promise<Engine> | null = null;
+  private stores: Promise<{ ids: IdStore; marks: MarkStore }> | null = null;
+  /** What each session has to say in the Problems list, by file. */
+  private readonly problemsBy = new Map<Session, Map<string, vscode.Diagnostic[]>>();
   private api: LocalApi | null = null;
   private apiTimer: NodeJS.Timeout | null = null;
   private apiNote = '';
   private disposed = false;
-  private pageWebgl: boolean | null = null;
   private pageWaiters: ((webgl: boolean) => void)[] = [];
   private readonly diagnostics = vscode.languages.createDiagnosticCollection('sukashi');
   private readonly statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 0);
@@ -58,6 +135,12 @@ export class Controller implements vscode.Disposable {
 
   /** Puts text on the clipboard. The tests replace it, so that they leave the person's own clipboard alone. */
   writeClipboard: (text: string) => Thenable<void> = (text) => vscode.env.clipboard.writeText(text);
+
+  /** Finds and starts Bambu Studio. The tests replace it, so that they do not open a program on the person's screen. */
+  bambuStudio: {
+    find(configured: string): Promise<Program | null>;
+    start(program: Program, file: string): Promise<void>;
+  } = { find: (configured) => findBambuStudio(configured), start: (program, file) => startProgram(program, file) };
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -74,6 +157,15 @@ export class Controller implements vscode.Disposable {
           return Promise.resolve();
         },
       }),
+      vscode.window.registerCustomEditorProvider(
+        EDITOR_TYPE,
+        {
+          openCustomDocument: (uri: vscode.Uri): vscode.CustomDocument => ({ uri, dispose: () => undefined }),
+          resolveCustomEditor: (document: vscode.CustomDocument, panel: vscode.WebviewPanel): void =>
+            this.openViewer(document.uri, panel),
+        },
+        { supportsMultipleEditorsPerDocument: false },
+      ),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration('sukashi.followSavedFiles')) {
           this.session?.setFollow(this.follow());
@@ -99,7 +191,7 @@ export class Controller implements vscode.Disposable {
 
   /** Opens the preview beside the editor. With a file (or a .scad file in the active editor), shows that file. */
   async openPreview(uri?: vscode.Uri): Promise<void> {
-    const file = scadPath(uri) ?? scadPath(vscode.window.activeTextEditor?.document.uri);
+    const file = scadPath(uri) ?? this.activeFile();
     this.reveal(file);
     if (file) {
       await (await this.ensureSession(file)).show(file);
@@ -108,13 +200,19 @@ export class Controller implements vscode.Disposable {
 
   /** Shows one file and holds the preview on it, whatever else is saved. */
   async showOnlyThisFile(uri?: vscode.Uri): Promise<void> {
-    const file = scadPath(uri) ?? scadPath(vscode.window.activeTextEditor?.document.uri);
+    const file = scadPath(uri) ?? this.activeFile();
     if (!file) {
       void vscode.window.showInformationMessage(vscode.l10n.t('Open a .scad file first, then run this command again.'));
       return;
     }
     this.reveal(file);
     await (await this.ensureSession(file)).show(file, true);
+  }
+
+  /** The .scad file the user is looking at: in a text editor, or in a viewer of its own. */
+  private activeFile(): string | null {
+    const viewer = [...this.viewers].find((screen) => screen.panel.active);
+    return scadPath(viewer?.uri ?? undefined) ?? scadPath(vscode.window.activeTextEditor?.document.uri);
   }
 
   /** Lets go of a held file and follows saved files again. */
@@ -158,29 +256,48 @@ export class Controller implements vscode.Disposable {
     return this.starting;
   }
 
-  private async startSession(first: string | null): Promise<Session> {
-    const config = vscode.workspace.getConfiguration('sukashi');
-    const nativePath = config.get<string>('openscadPath', '').trim() || null;
-    const engine = await resolveEngine({
-      bundledPath: this.context.asAbsolutePath(path.join('engine', 'openscad.cjs')),
-      nativePath,
-    });
-    this.log(`engine: OpenSCAD ${engine.version} (${engine.kind === 'wasm' ? 'built in' : (nativePath ?? '')})`);
-    const stateDir = defaultStateDir();
-    const session = await Session.create({
-      engine,
-      ids: await openIdStore(stateDir, this.log),
-      marks: openMarkStore(stateDir, this.log),
-      source: new WorkspaceSource(),
-      follow: this.follow(),
-      log: this.log,
-    });
+  /** The OpenSCAD every session uses. It is started once and looked for again after a failure. */
+  private ensureEngine(): Promise<Engine> {
+    if (!this.engine) {
+      const nativePath = vscode.workspace.getConfiguration('sukashi').get<string>('openscadPath', '').trim() || null;
+      const engine = resolveEngine({
+        bundledPath: this.context.asAbsolutePath(path.join('engine', 'openscad.cjs')),
+        nativePath,
+      });
+      this.engine = engine;
+      engine.then(
+        (found) =>
+          this.log(`engine: OpenSCAD ${found.version} (${found.kind === 'wasm' ? 'built in' : (nativePath ?? '')})`),
+        () => {
+          if (this.engine === engine) {
+            this.engine = null;
+          }
+        },
+      );
+    }
+    return this.engine;
+  }
+
+  /** A session of its own for whoever asks: the preview, or the viewer of one file. */
+  private async newSession(follow: boolean): Promise<Session> {
+    const engine = await this.ensureEngine();
+    this.stores ??= (async () => {
+      const stateDir = defaultStateDir();
+      return { ids: await openIdStore(stateDir, this.log), marks: openMarkStore(stateDir, this.log) };
+    })();
+    const { ids, marks } = await this.stores;
+    const session = await Session.create({ engine, ids, marks, source: new WorkspaceSource(), follow, log: this.log });
     if (this.disposed) {
       await session.dispose();
       throw new Error('The extension was stopped.');
     }
+    return session;
+  }
+
+  private async startSession(first: string | null): Promise<Session> {
+    const session = await this.newSession(this.follow());
     this.session = session;
-    this.sessionWatch = session.onDidChange((state) => this.onState(state));
+    this.sessionWatch = session.onDidChange((state) => this.onState(session, state));
     // Nothing is on screen yet: show the given file, or else the model that was saved last.
     void (first ? session.show(first) : session.reload()).catch(() => undefined);
     return session;
@@ -192,9 +309,11 @@ export class Controller implements vscode.Disposable {
     this.sessionWatch?.dispose();
     this.sessionWatch = null;
     this.session = null;
-    this.diagnostics.clear();
     const session = await starting?.catch(() => null);
-    await session?.dispose();
+    if (session) {
+      this.forgetProblems(session);
+      await session.dispose();
+    }
   }
 
   /** Stops the session when neither a preview nor the local API uses it. */
@@ -206,37 +325,44 @@ export class Controller implements vscode.Disposable {
 
   /** Starts again with the current settings (another OpenSCAD was chosen). */
   private async restart(): Promise<void> {
+    this.engine = null;
+    for (const viewer of this.viewers) {
+      await this.stopViewer(viewer);
+      this.startViewer(viewer);
+    }
     if (!this.starting) {
       return;
     }
     const shown = this.session?.snapshot().path ?? null;
-    const panel = this.connection?.panel;
+    const screen = this.connection;
     await this.disconnect();
     await this.stopSession();
-    if (panel) {
-      this.connect(panel, shown);
+    if (screen) {
+      this.connect(screen, shown);
     } else if (this.api) {
       void this.ensureSession(shown).catch(() => undefined);
     }
   }
 
-  private onState(state: Snapshot): void {
-    const panel = this.connection?.panel;
+  private onState(session: Session, state: Snapshot): void {
+    const panel = session === this.session ? this.connection?.panel : undefined;
     if (panel) {
       const name = state.path ? path.basename(state.path) : null;
       panel.title = name ? `Sukashi: ${name}` : 'Sukashi';
     }
-    this.showProblems(state);
+    this.showProblems(session, state);
   }
 
   // ---- problems ---------------------------------------------------------------
 
-  private showProblems(state: Snapshot): void {
+  private showProblems(session: Session, state: Snapshot): void {
     if (state.status === 'building') {
       return; // what the last build said stays until the new one has finished
     }
-    this.diagnostics.clear();
+    const byFile = new Map<string, vscode.Diagnostic[]>();
+    this.problemsBy.set(session, byFile);
     if (!state.path || state.status === 'idle') {
+      this.publishProblems();
       return;
     }
     const problems: Problem[] = [];
@@ -251,7 +377,6 @@ export class Controller implements vscode.Disposable {
     }
     problems.push(...parseProblems(state.messages.join('\n'), state.path, 'warning'));
 
-    const byFile = new Map<string, vscode.Diagnostic[]>();
     for (const problem of problems) {
       const line = Math.max(0, problem.line - 1);
       const diagnostic = new vscode.Diagnostic(
@@ -267,7 +392,35 @@ export class Controller implements vscode.Disposable {
       }
       byFile.set(problem.file, list);
     }
-    for (const [file, list] of byFile) {
+    this.publishProblems();
+  }
+
+  private forgetProblems(session: Session): void {
+    if (this.problemsBy.delete(session)) {
+      this.publishProblems();
+    }
+  }
+
+  /** Puts what every session found into the one list. Two pages on the same model say a thing once. */
+  private publishProblems(): void {
+    const merged = new Map<string, vscode.Diagnostic[]>();
+    for (const byFile of this.problemsBy.values()) {
+      for (const [file, found] of byFile) {
+        const list = merged.get(file) ?? [];
+        for (const diagnostic of found) {
+          const same = (other: vscode.Diagnostic): boolean =>
+            other.range.start.line === diagnostic.range.start.line &&
+            other.message === diagnostic.message &&
+            other.severity === diagnostic.severity;
+          if (!list.some(same)) {
+            list.push(diagnostic);
+          }
+        }
+        merged.set(file, list);
+      }
+    }
+    this.diagnostics.clear();
+    for (const [file, list] of merged) {
       this.diagnostics.set(vscode.Uri.file(file), list);
     }
   }
@@ -301,58 +454,267 @@ export class Controller implements vscode.Disposable {
       return;
     }
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'images', 'icon.png');
-    panel.webview.options = this.webviewOptions();
-    panel.webview.onDidReceiveMessage((message: unknown) => {
-      const connection = this.connection;
-      if (connection?.panel === panel) {
-        connection.bridge.then(
-          (bridge) => bridge.handle(message),
-          () => undefined,
-        );
-      }
-    });
+    const screen = new Screen(panel, null);
+    this.wire(screen);
     panel.onDidDispose(() => {
-      if (this.connection?.panel === panel) {
+      this.forgetScreen(screen);
+      if (this.connection === screen) {
         void this.disconnect().then(() => this.stopIfUnused());
       }
     });
-    this.connect(panel, first);
-    panel.webview.html = this.html(panel.webview);
+    this.connect(screen, first);
+    panel.webview.html = this.html(panel.webview, false);
   }
 
-  private connect(panel: vscode.WebviewPanel, first: string | null): void {
-    const post = (message: HostMessage): void => {
-      void panel.webview.postMessage(message);
-    };
-    const bridge = this.ensureSession(first).then((session) => {
-      const made = new Bridge(session, post, this.services(), this.log);
+  /** What the preview and a viewer have in common: the page's rights, its messages, and which page was used last. */
+  private wire(screen: Screen): void {
+    const panel = screen.panel;
+    panel.webview.options = this.webviewOptions();
+    panel.webview.onDidReceiveMessage((message: unknown) => void this.fromScreen(screen, message));
+    if (panel.active) {
+      this.lastActive = screen;
+    }
+    panel.onDidChangeViewState(() => {
+      if (panel.active) {
+        this.lastActive = screen;
+      }
+    });
+  }
+
+  /** Carries out what a page asks for. */
+  private async fromScreen(screen: Screen, message: unknown): Promise<void> {
+    if (!this.screens().includes(screen)) {
+      return;
+    }
+    const type = (message as { type?: unknown } | null)?.type;
+    let bridge: Bridge;
+    try {
+      bridge = await screen.bridge;
+    } catch (err) {
+      // Nothing runs behind this page. Say why, where the user is looking.
+      if (type === 'ready') {
+        const error = (err as Error).message;
+        screen.post({ type: 'state', state: { ...IDLE, status: 'error', error }, view: null });
+      }
+      return;
+    }
+    await bridge.handle(message);
+    if (type === 'addMark' || type === 'removeMark') {
+      this.marksChanged(screen);
+    }
+  }
+
+  private forgetScreen(screen: Screen): void {
+    if (this.lastActive === screen) {
+      this.lastActive = null;
+    }
+  }
+
+  /** Every page that is open: the preview and the viewers. */
+  private screens(): Screen[] {
+    return this.connection ? [this.connection, ...this.viewers] : [...this.viewers];
+  }
+
+  private sessionOf(screen: Screen): Session | null {
+    return screen === this.connection ? this.session : screen.live;
+  }
+
+  /** A mark was put or removed on one page: the other pages on the same model show it too. */
+  private marksChanged(screen: Screen): void {
+    const own = this.sessionOf(screen);
+    const model = own?.snapshot().model?.path;
+    if (!model) {
+      return;
+    }
+    const others = new Set([this.session, ...[...this.viewers].map((viewer) => viewer.live)]);
+    for (const other of others) {
+      if (other && other !== own && other.snapshot().model?.path === model) {
+        void other.refreshMarks().catch(() => undefined);
+      }
+    }
+  }
+
+  private connect(screen: Screen, first: string | null): void {
+    screen.bridge = this.ensureSession(first).then((session) => {
+      const made = new Bridge(session, (message) => screen.post(message), this.services(screen), this.log);
       made.refresh();
       return made;
     });
-    bridge.catch((err: Error) => {
-      // The engine did not start. Say so in the preview, where the user is looking.
-      post({ type: 'state', state: { ...IDLE, status: 'error', error: err.message }, view: null });
-      const showLog = vscode.l10n.t('Show Log');
-      void vscode.window
-        .showErrorMessage(vscode.l10n.t('Sukashi could not start OpenSCAD: {0}', err.message), showLog)
-        .then((choice) => {
-          if (choice === showLog) {
-            this.output.show();
-          }
-        });
-    });
-    this.connection = { panel, bridge };
+    screen.bridge.catch((err: Error) => this.startFailed(screen, err));
+    this.connection = screen;
+  }
+
+  /** The engine did not start. Say so on the page, where the user is looking, and offer the log. */
+  private startFailed(screen: Screen, err: Error): void {
+    screen.post({ type: 'state', state: { ...IDLE, status: 'error', error: err.message }, view: null });
+    const showLog = vscode.l10n.t('Show Log');
+    void vscode.window
+      .showErrorMessage(vscode.l10n.t('Sukashi could not start OpenSCAD: {0}', err.message), showLog)
+      .then((choice) => {
+        if (choice === showLog) {
+          this.output.show();
+        }
+      });
   }
 
   private async disconnect(): Promise<void> {
-    const connection = this.connection;
+    const screen = this.connection;
     this.connection = null;
-    this.pageWebgl = null;
-    const bridge = await connection?.bridge.catch(() => null);
-    bridge?.dispose();
+    if (screen) {
+      screen.webgl = null;
+      const bridge = await screen.bridge.catch(() => null);
+      bridge?.dispose();
+    }
   }
 
-  private html(webview: vscode.Webview): string {
+  // ---- the viewer of one file ---------------------------------------------------
+
+  /** A .scad file was opened with Sukashi as its editor: the tab shows that file, and stays on it. */
+  private openViewer(uri: vscode.Uri, panel: vscode.WebviewPanel): void {
+    const screen = new Screen(panel, uri);
+    this.viewers.add(screen);
+    this.wire(screen);
+    panel.onDidDispose(() => {
+      this.viewers.delete(screen);
+      this.forgetScreen(screen);
+      void this.stopViewer(screen);
+    });
+    this.startViewer(screen);
+    panel.webview.html = this.html(panel.webview, true);
+  }
+
+  private startViewer(screen: Screen): void {
+    const file = scadPath(screen.uri ?? undefined);
+    // A start that was overtaken (the viewer was closed, or started again) cleans up after itself.
+    const run = {};
+    screen.run = run;
+    const session = (async (): Promise<Session> => {
+      if (!file) {
+        throw new Error(vscode.l10n.t('Sukashi shows .scad files that are on a disk. This one is not.'));
+      }
+      const made = await this.newSession(false);
+      if (!this.viewers.has(screen) || screen.run !== run) {
+        await made.dispose();
+        throw new Error('The viewer was closed.');
+      }
+      screen.live = made;
+      screen.watch = made.onDidChange((state) => this.showProblems(made, state));
+      void made.show(file, true).catch(() => undefined);
+      return made;
+    })();
+    screen.session = session;
+    screen.bridge = session.then((made) => {
+      const bridge = new Bridge(made, (message) => screen.post(message), this.services(screen), this.log, true);
+      bridge.refresh();
+      return bridge;
+    });
+    screen.bridge.catch((err: Error) => {
+      if (file && this.viewers.has(screen)) {
+        this.startFailed(screen, err);
+      }
+    });
+  }
+
+  private async stopViewer(screen: Screen): Promise<void> {
+    const session = screen.session;
+    const bridge = screen.bridge;
+    screen.session = null;
+    screen.run = null;
+    screen.live = null;
+    screen.watch?.dispose();
+    screen.watch = null;
+    (await bridge.catch(() => null))?.dispose();
+    const made = await session?.catch(() => null);
+    if (made) {
+      this.forgetProblems(made);
+      await made.dispose();
+    }
+  }
+
+  // ---- a window of its own ------------------------------------------------------
+
+  /** Moves a page into a window of its own, or back among the other editors. */
+  async move(to: WindowPlace, screen: Screen | null = this.target(to)): Promise<void> {
+    if (!screen || !this.screens().includes(screen)) {
+      return;
+    }
+    if (to === 'newWindow') {
+      await this.moveToNewWindow(screen);
+    } else {
+      await this.moveToMainWindow(screen);
+    }
+  }
+
+  /**
+   * The page a command is about: one that can make the move (only a page in a window
+   * of its own can come back), and of those the one in front, or else the one used last.
+   */
+  private target(to: WindowPlace): Screen | null {
+    const able = this.screens().filter((screen) => screen.floating === (to === 'mainWindow'));
+    return (
+      able.find((screen) => screen.panel.active) ??
+      (this.lastActive && able.includes(this.lastActive) ? this.lastActive : null) ??
+      (able.length === 1 ? able[0] : null)
+    );
+  }
+
+  private async moveToNewWindow(screen: Screen): Promise<void> {
+    // The editor's command for this acts on the active editor, so the page has to be it.
+    const inFront = (): boolean => this.screens().includes(screen) && screen.panel.active;
+    if (!inFront()) {
+      try {
+        screen.panel.reveal();
+      } catch {
+        return; // the page was closed in the meantime
+      }
+    }
+    const deadline = Date.now() + MOVE_MS;
+    while (!inFront() && Date.now() < deadline) {
+      await sleep(50);
+    }
+    if (!inFront()) {
+      this.output.warn('A page did not become the active editor, so it was not moved.');
+      return;
+    }
+    this.log('moving a page into a window of its own');
+    screen.origin = screen.panel.viewColumn;
+    screen.floating = true;
+    screen.expectReload();
+    await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+    screen.tellFloating();
+  }
+
+  /** Back among the other editors: into the group the page came from when that is still there, else into the first. */
+  private async moveToMainWindow(screen: Screen): Promise<void> {
+    const column = screen.panel.viewColumn;
+    const origin = screen.origin;
+    // The groups of the main window are numbered before those of the other windows.
+    const target = origin !== undefined && column !== undefined && origin < column ? origin : vscode.ViewColumn.One;
+    this.log('moving a page back to the main window');
+    screen.floating = false;
+    screen.expectReload();
+    if (screen.uri) {
+      // A file has one viewer only, so opening it in a group moves the viewer it already has.
+      const uri = screen.uri.toString();
+      const tab = vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .find((candidate) => {
+          const input: unknown = candidate.input;
+          return (
+            input instanceof vscode.TabInputCustom && input.viewType === EDITOR_TYPE && input.uri.toString() === uri
+          );
+        });
+      await vscode.commands.executeCommand('vscode.openWith', screen.uri, EDITOR_TYPE, {
+        viewColumn: target,
+        preview: tab?.isPreview ?? false,
+      });
+    } else {
+      screen.panel.reveal(target);
+    }
+    screen.tellFloating();
+  }
+
+  private html(webview: vscode.Webview, fixed: boolean): string {
     const dist = vscode.Uri.joinPath(this.context.extensionUri, 'dist');
     const nonce = randomBytes(16).toString('base64');
     return renderPage({
@@ -361,6 +723,7 @@ export class Controller implements vscode.Disposable {
       boot: {
         strings: viewerStrings((english) => vscode.l10n.t(english)),
         ui: { ...DEFAULT_UI, ...this.context.globalState.get<Partial<UiPrefs>>(UI_KEY) },
+        fixed,
       },
       lang: vscode.env.language,
       // The page loads its one script and one style sheet from the extension, and nothing else.
@@ -373,7 +736,7 @@ export class Controller implements vscode.Disposable {
     return this.context.workspaceState.get<Record<string, SavedView>>(VIEWS_KEY) ?? {};
   }
 
-  private services(): BridgeServices {
+  private services(screen: Screen): BridgeServices {
     return {
       copy: async (text) => {
         await this.writeClipboard(text);
@@ -397,6 +760,42 @@ export class Controller implements vscode.Disposable {
             title: vscode.l10n.t('Sukashi: saving {0}', path.basename(file)),
           },
           () => write(file),
+        );
+        return file;
+      },
+      openInBambuStudio: async (name, write) => {
+        const configured = vscode.workspace.getConfiguration('sukashi').get<string>('bambuStudioPath', '').trim();
+        const program = await this.bambuStudio.find(configured);
+        if (!program) {
+          throw new Error(
+            configured
+              ? vscode.l10n.t(
+                  'Bambu Studio was not found at {0}. Check the setting "sukashi.bambuStudioPath".',
+                  configured,
+                )
+              : vscode.env.remoteName
+                ? vscode.l10n.t(
+                    'Bambu Studio was not found on the computer this folder is on. Use "Save 3MF" and open the file on your own computer.',
+                  )
+                : vscode.l10n.t(
+                    'Bambu Studio was not found on this computer. Install it, or put its path in the setting "sukashi.bambuStudioPath".',
+                  ),
+          );
+        }
+        // One file per model name, written again on every click. It is kept with the
+        // extension's own data, so that nothing appears among the user's files.
+        const folder = path.join(this.context.globalStorageUri.fsPath, 'bambu-studio');
+        await mkdir(folder, { recursive: true });
+        const file = path.join(folder, `${name}.3mf`);
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Window,
+            title: vscode.l10n.t('Sukashi: opening {0} in Bambu Studio', path.basename(file)),
+          },
+          async () => {
+            await write(file);
+            await this.bambuStudio.start(program, file);
+          },
         );
         return file;
       },
@@ -424,13 +823,17 @@ export class Controller implements vscode.Disposable {
             void this.connection?.bridge.then((bridge) => bridge.refresh());
           });
       },
+      move: (to) => void this.move(to, screen),
       ready: (webgl) => {
-        this.pageWebgl = webgl;
+        screen.webgl = webgl;
+        screen.pageStarted();
         if (!webgl) {
           this.output.warn('The preview cannot draw: WebGL is not available.');
         }
-        for (const waiter of this.pageWaiters.splice(0)) {
-          waiter(webgl);
+        if (screen === this.connection) {
+          for (const waiter of this.pageWaiters.splice(0)) {
+            waiter(webgl);
+          }
         }
       },
     };
@@ -553,15 +956,40 @@ export class Controller implements vscode.Disposable {
 
   /** Resolves when the page inside the preview has started, with whether it can draw. */
   pageReady(): Promise<boolean> {
-    if (this.pageWebgl !== null) {
-      return Promise.resolve(this.pageWebgl);
+    const webgl = this.connection?.webgl ?? null;
+    if (webgl !== null) {
+      return Promise.resolve(webgl);
     }
     return new Promise((resolve) => this.pageWaiters.push(resolve));
   }
 
   /** Does what the page inside the preview would ask for. */
   async fromPage(message: unknown): Promise<void> {
-    await (await this.connection?.bridge)?.handle(message);
+    if (this.connection) {
+      await this.fromScreen(this.connection, message);
+    }
+  }
+
+  /** The viewer of one file, as far as the tests look at it. */
+  viewerOf(uri: vscode.Uri): {
+    snapshot(): Snapshot | null;
+    ready(): boolean | null;
+    floating(): boolean;
+    fromPage(message: unknown): Promise<void>;
+  } | null {
+    const screen = [...this.viewers].find((viewer) => viewer.uri?.toString() === uri.toString());
+    return screen
+      ? {
+          snapshot: () => screen.live?.snapshot() ?? null,
+          ready: () => screen.webgl,
+          floating: () => screen.floating,
+          fromPage: (message) => this.fromScreen(screen, message),
+        }
+      : null;
+  }
+
+  previewFloating(): boolean {
+    return this.connection?.floating ?? false;
   }
 
   async stop(): Promise<void> {
@@ -575,6 +1003,8 @@ export class Controller implements vscode.Disposable {
     await api?.close();
     await this.disconnect();
     await this.stopSession();
+    await Promise.all([...this.viewers].map((viewer) => this.stopViewer(viewer)));
+    this.viewers.clear();
   }
 
   dispose(): void {

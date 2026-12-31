@@ -25,6 +25,8 @@ export function activate(context: vscode.ExtensionContext): Controller {
     run('sukashi.showOnlyThisFile', (uri) => made.showOnlyThisFile(uri)),
     run('sukashi.followSavedFiles', () => made.followSavedFiles()),
     run('sukashi.insertPartModule', () => made.insertPartModule()),
+    run('sukashi.moveToNewWindow', () => made.move('newWindow')),
+    run('sukashi.moveToMainWindow', () => made.move('mainWindow')),
     vscode.commands.registerCommand('sukashi.showLog', () => output.show()),
   );
 
