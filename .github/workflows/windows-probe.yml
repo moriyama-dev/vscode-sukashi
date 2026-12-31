@@ -1,0 +1,48 @@
+# Temporary: shows how the bundled OpenSCAD behaves on Windows. Removed once the cause is known.
+name: Windows probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run fetch-engine
+      - name: Probe
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function Try($label, [scriptblock]$block) {
+            Write-Host "===== $label"
+            & $block 2>&1 | Select-Object -First 40 | ForEach-Object { Write-Host "  $_" }
+            Write-Host "  exit=$LASTEXITCODE"
+          }
+          $repo = (Get-Location).Path
+          $engine = Join-Path $repo 'engine\openscad.cjs'
+          Try 'version, absolute engine path' { node $engine --version }
+          Try 'version, relative engine path' { node engine/openscad.cjs --version }
+          Set-Location examples
+          Try 'export, relative paths' { node ../engine/openscad.cjs --backend=manifold --export-format binstl -o rel.stl enclosure.scad }
+          Try 'export, absolute backslash paths' { node $engine --backend=manifold --export-format binstl -o "$repo\examples\abs.stl" "$repo\examples\enclosure.scad" }
+          $fwd = $repo -replace '\\', '/'
+          Try 'export, absolute forward-slash paths' { node $engine --backend=manifold --export-format binstl -o "$fwd/examples/fwd.stl" "$fwd/examples/enclosure.scad" }
+          $nodrive = $fwd -replace '^[A-Za-z]:', ''
+          Try 'export, absolute paths without the drive' { node $engine --backend=manifold --export-format binstl -o "$nodrive/examples/nodrive.stl" "$nodrive/examples/enclosure.scad" }
+          Try 'export to a temp folder without the drive' { node $engine --backend=manifold --export-format binstl -o (($env:RUNNER_TEMP -replace '\\', '/' -replace '^[A-Za-z]:', '') + '/tmp.stl') enclosure.scad }
+          Write-Host "===== files"
+          Get-ChildItem *.stl | ForEach-Object { Write-Host "  $($_.Name) $($_.Length)" }
+          Write-Host "  temp: $env:RUNNER_TEMP"
+          Get-ChildItem $env:RUNNER_TEMP -Filter *.stl | ForEach-Object { Write-Host "  $($_.FullName) $($_.Length)" }

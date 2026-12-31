@@ -12,9 +12,13 @@ const workspaceFolder = mkdtempSync(join(tmpdir(), 'sukashi-ws-'));
 // Part IDs and marks made by the tests must not land in the real ones.
 const stateDir = mkdtempSync(join(tmpdir(), 'sukashi-state-'));
 
+// SUKASHI_TEST_EDITOR=/usr/share/codium/codium runs the tests in an editor that is
+// already installed (VSCodium, or a newer VS Code) instead of the downloaded one.
+const installed = process.env.SUKASHI_TEST_EDITOR;
+
 export default defineConfig({
   files: 'out/test/integration/**/*.test.js',
-  version: '1.143.0',
+  ...(installed ? { useInstallation: { fromPath: installed } } : { version: '1.143.0' }),
   workspaceFolder,
   launchArgs: ['--disable-extensions', '--user-data-dir', userDataDir],
   env: { SUKASHI_STATE_DIR: stateDir },
