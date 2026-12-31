@@ -109,10 +109,16 @@ jobs:
         run: npx --no-install vsce publish --oidc --skip-duplicate --packagePath release/*.vsix
 
       # --skip-duplicate on both lets a failed run be retried after the other registry already has the version.
+      # Without the token the step is skipped with a warning; add the secret and run the job again.
       - name: Publish to Open VSX
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: npx --no-install ovsx publish --skip-duplicate --packagePath "release/vscode-sukashi-${GITHUB_REF_NAME#v}.vsix"
+        run: |
+          if [ -z "${OVSX_PAT}" ]; then
+            echo "::warning::The secret OVSX_PAT is not set: nothing was published to Open VSX."
+            exit 0
+          fi
+          npx --no-install ovsx publish --skip-duplicate --packagePath "release/vscode-sukashi-${GITHUB_REF_NAME#v}.vsix"
 
       - name: Create the GitHub release
         env:
@@ -125,4 +131,9 @@ jobs:
             found && /^## / { exit }
             found { print }
           ' CHANGELOG.md > release-notes.md
-          gh release create "$GITHUB_REF_NAME" release/*.vsix --title "$GITHUB_REF_NAME" --notes-file release-notes.md --repo "$GITHUB_REPOSITORY"
+          # A second run of this job (after a secret was added, say) finds the release already there.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The release $GITHUB_REF_NAME exists already."
+          else
+            gh release create "$GITHUB_REF_NAME" release/*.vsix --title "$GITHUB_REF_NAME" --notes-file release-notes.md --repo "$GITHUB_REPOSITORY"
+          fi

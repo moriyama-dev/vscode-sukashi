@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - unreleased
+## 0.1.0 - 2026-12-31
 
 First version as an editor extension. Sukashi was a small local web app before; this is the same viewer inside VS Code and VSCodium.
 
@@ -11,5 +11,5 @@ First version as an editor extension. Sukashi was a small local web app before; 
 - OpenSCAD's errors and warnings in the Problems panel, on the line they are about.
 - Save the whole model as 3MF and one part as STL.
 - A local API for tools on the same computer (`sukashi.localApi.enabled`, off by default).
-- OpenSCAD 2026.11-RC1 is built in; `sukashi.openscadPath` uses another one.
+- OpenSCAD 2026.11-RC1 is built in, on Windows, macOS and Linux, and `text()` uses the fonts of the computer; `sukashi.openscadPath` uses another OpenSCAD.
 - English and Japanese.
