@@ -21,6 +21,8 @@ function attempt(label, args, options = {}) {
     cwd,
     encoding: 'utf8',
     timeout: 120000,
+    // Node prints the source line of an uncaught error, and the engine is one line of 14 MB.
+    maxBuffer: 256 * 1024 * 1024,
   });
   console.log(`===== ${label}`);
   console.log(`  args: ${JSON.stringify(args)}  cwd: ${cwd}`);
@@ -30,8 +32,8 @@ function attempt(label, args, options = {}) {
     ['stderr', result.stderr],
   ]) {
     const lines = (text ?? '').split(/\r?\n/).filter(Boolean);
-    for (const line of lines.slice(0, 25)) {
-      console.log(`  ${name}: ${line.slice(0, 300)}`);
+    for (const line of lines.slice(-25)) {
+      console.log(`  ${name}: ${line.length > 600 ? `${line.slice(0, 150)} … ${line.slice(-300)}` : line}`);
     }
   }
   if (options.expect) {
