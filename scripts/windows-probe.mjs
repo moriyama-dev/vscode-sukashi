@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const engine = path.join(repo, 'engine', 'openscad.cjs');
+const launcher = path.join(repo, 'launcher', 'windows.cjs');
 // A throwaway copy of the example, so that nothing is written into the repository.
 const work = mkdtempSync(path.join(os.tmpdir(), 'sukashi-probe-'));
 cpSync(path.join(repo, 'examples', 'enclosure.scad'), path.join(work, 'enclosure.scad'));
@@ -17,7 +18,7 @@ const nodrive = (p) => fwd(p).replace(/^[A-Za-z]:/, '');
 
 function attempt(label, args, options = {}) {
   const cwd = options.cwd ?? work;
-  const result = spawnSync(process.execPath, [options.engine ?? engine, ...args], {
+  const result = spawnSync(process.execPath, [launcher, options.engine ?? engine, ...args], {
     cwd,
     encoding: 'utf8',
     timeout: 120000,

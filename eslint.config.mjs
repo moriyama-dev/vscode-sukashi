@@ -34,6 +34,16 @@ export default tseslint.config(
     languageOptions: { globals: nodeGlobals },
   },
   {
+    // The launcher for Windows is plain Node, as the engine it starts.
+    files: ['**/*.cjs'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: { ...nodeGlobals, require: 'readonly', module: 'writable' },
+    },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
     // The browser test and the screenshot script run small functions inside the page.
     files: ['test/e2e/**/*.mjs', 'scripts/make-screenshot.mjs'],
     languageOptions: {
