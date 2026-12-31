@@ -1,0 +1,9 @@
+dist/
+out/
+release/
+engine/
+.vscode-test/
+node_modules/
+package-lock.json
+test/e2e/out/
+licenses/

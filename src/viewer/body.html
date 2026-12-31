@@ -1,0 +1,244 @@
+<canvas id="view" tabindex="0" data-l-aria="view.aria"></canvas>
+<div id="pivot" hidden></div>
+<div id="pin" hidden></div>
+<div id="tags"></div>
+
+<header id="topbar">
+  <div id="filebox" hidden>
+    <button id="file-button" aria-haspopup="listbox" aria-expanded="false" data-l-title="file.choose">
+      <span id="file-name"></span><span class="caret" aria-hidden="true">▾</span>
+    </button>
+    <div id="file-list" role="listbox" data-l-aria="file.list" hidden></div>
+  </div>
+  <button id="btn-path" data-l="path.copy" hidden></button>
+  <span id="status" role="status"></span>
+  <span class="spacer"></span>
+  <button id="btn-export" data-l="export.3mf" data-l-title="export.3mf.title"></button>
+  <button id="btn-settings" data-l="settings" data-l-title="settings.title"></button>
+  <button id="btn-help" data-l-title="help.title">?</button>
+
+  <div id="toolbar">
+    <div class="tools" id="tools-view" role="group" data-l-aria="tools.view">
+      <span class="tools-label" data-l="tools.view"></span>
+      <button data-view="fit" data-l-title="view.fit.title"><span data-l="view.fit"></span><kbd>F</kbd></button>
+      <button data-view="0" data-l-title="view.iso.title"><span data-l="view.iso"></span><kbd>0</kbd></button>
+      <button data-view="1" data-l-title="view.front.title"><span data-l="view.front"></span><kbd>1</kbd></button>
+      <button data-view="2" data-l-title="view.right.title"><span data-l="view.right"></span><kbd>2</kbd></button>
+      <button data-view="3" data-l-title="view.top.title"><span data-l="view.top"></span><kbd>3</kbd></button>
+      <button data-view="4" data-l-title="view.back.title"><span data-l="view.back"></span><kbd>4</kbd></button>
+      <button data-view="5" data-l-title="view.left.title"><span data-l="view.left"></span><kbd>5</kbd></button>
+      <button data-view="6" data-l-title="view.bottom.title"><span data-l="view.bottom"></span><kbd>6</kbd></button>
+      <button id="btn-unpin" hidden data-l="pin.release" data-l-title="pin.release.title"></button>
+    </div>
+    <div class="tools" id="tools-parts" role="group" data-l-aria="tools.parts.aria">
+      <span class="tools-label" data-l="tools.selected"></span>
+      <button data-act="hide" data-l-title="act.hide.title"><span data-l="act.hide"></span><kbd>H</kbd></button>
+      <button data-act="glass" data-l-title="act.glass.title"><span data-l="act.glass"></span><kbd>T</kbd></button>
+      <button data-act="isolate" data-l-title="act.isolate.title">
+        <span data-l="act.isolate"></span><kbd>I</kbd>
+      </button>
+      <span class="tools-label" data-l="tools.whole"></span>
+      <button data-act="xray" aria-pressed="false" data-l-title="act.xray.title">
+        <span data-l="act.xray"></span><kbd>X</kbd>
+      </button>
+      <button data-act="cut" aria-pressed="false" data-l-title="act.cut.title">
+        <span data-l="act.cut"></span><kbd>C</kbd>
+      </button>
+      <button data-act="mark" aria-pressed="false" data-l-title="act.mark.title">
+        <span data-l="act.mark"></span><kbd>M</kbd>
+      </button>
+      <button data-act="undo" data-l-title="act.undo.title"><span data-l="act.undo"></span><kbd>Z</kbd></button>
+      <button data-act="reset" data-l-title="act.reset.title"><span data-l="act.reset"></span><kbd>Esc</kbd></button>
+    </div>
+  </div>
+</header>
+
+<aside id="panel">
+  <div class="panel-head">
+    <span data-l="parts"></span>
+    <button id="btn-reset" data-l="parts.reset" data-l-title="parts.reset.title"></button>
+  </div>
+  <ul id="parts"></ul>
+  <div id="panel-foot">
+    <button id="btn-stl" disabled data-l="stl.save"></button>
+  </div>
+</aside>
+
+<div id="cutbar" hidden>
+  <span data-l="act.cut"></span>
+  <div class="seg" id="cut-axis">
+    <button data-axis="x">X</button><button data-axis="y">Y</button><button data-axis="z">Z</button>
+  </div>
+  <input type="range" id="cut-pos" min="0" max="1000" value="500" data-l-aria="cut.position" />
+  <output id="cut-value"></output>
+  <button id="cut-flip" data-l="cut.flip" data-l-title="cut.flip.title"></button>
+  <button id="cut-off" data-l-title="cut.off.title">×</button>
+</div>
+
+<footer id="bottombar">
+  <span id="dims"></span>
+  <span class="spacer"></span>
+  <span id="mouse-hints" data-l-aria="mouse.aria">
+    <span><b data-l="mouse.left"></b><span id="hint-turn"></span></span>
+    <span><b data-l="mouse.right"></b><span data-l="mouse.pan"></span></span>
+    <span><b data-l="mouse.wheel"></b><span data-l="mouse.zoom"></span></span>
+    <span><b data-l="mouse.click"></b><span data-l="mouse.select"></span></span>
+    <span><b data-l="mouse.double"></b><span data-l="mouse.pin"></span></span>
+  </span>
+  <span id="modes"></span>
+</footer>
+
+<div id="notice" hidden></div>
+<div id="error" hidden>
+  <div class="error-title" id="error-title"></div>
+  <pre id="error-text"></pre>
+</div>
+
+<div id="settings" class="overlay" hidden>
+  <div class="help-card settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <h2 id="settings-title" data-l="settings"></h2>
+    <h3 data-l="settings.files"></h3>
+    <label class="setting">
+      <input type="checkbox" id="follow" />
+      <span
+        ><b data-l="follow"></b>
+        <small data-l="follow.help"></small>
+        <small id="follow-pinned" hidden
+          ><span data-l="follow.pinned"></span> <button id="btn-follow-again" data-l="follow.again"></button
+        ></small>
+      </span>
+    </label>
+    <h3 data-l="settings.hints"></h3>
+    <label class="setting">
+      <input type="checkbox" id="show-views" />
+      <span><b data-l="hints.views"></b><small data-l="hints.views.help"></small></span>
+    </label>
+    <label class="setting">
+      <input type="checkbox" id="show-actions" />
+      <span><b data-l="hints.actions"></b><small data-l="hints.actions.help"></small></span>
+    </label>
+    <label class="setting">
+      <input type="checkbox" id="show-mouse" />
+      <span><b data-l="hints.mouse"></b><small data-l="hints.mouse.help"></small></span>
+    </label>
+    <p class="setting-foot" data-l="settings.foot"></p>
+    <button id="settings-close" data-l="close"></button>
+  </div>
+</div>
+
+<div id="help" class="overlay" hidden>
+  <div class="help-card">
+    <h2 data-l="help"></h2>
+    <table>
+      <tr>
+        <th colspan="2" data-l="help.mouse"></th>
+      </tr>
+      <tr>
+        <td data-l="mouse.left"></td>
+        <td data-l="help.left"></td>
+      </tr>
+      <tr>
+        <td data-l="mouse.right"></td>
+        <td data-l="help.right"></td>
+      </tr>
+      <tr>
+        <td data-l="mouse.wheel"></td>
+        <td data-l="help.wheel"></td>
+      </tr>
+      <tr>
+        <td data-l="mouse.click"></td>
+        <td data-l="help.click"></td>
+      </tr>
+      <tr>
+        <td data-l="mouse.double"></td>
+        <td data-l="help.double"></td>
+      </tr>
+      <tr>
+        <td data-l="help.altclick.key"></td>
+        <td data-l="help.altclick"></td>
+      </tr>
+      <tr>
+        <th colspan="2" data-l="help.top"></th>
+      </tr>
+      <tr>
+        <td data-l="help.file.key"></td>
+        <td data-l="help.file"></td>
+      </tr>
+      <tr>
+        <td data-l="path.copy"></td>
+        <td data-l="help.path"></td>
+      </tr>
+      <tr>
+        <td data-l="settings"></td>
+        <td data-l="help.settings"></td>
+      </tr>
+      <tr>
+        <th colspan="2" data-l="help.list"></th>
+      </tr>
+      <tr>
+        <td data-l="help.ids.key"></td>
+        <td data-l="help.ids"></td>
+      </tr>
+      <tr>
+        <td data-l="help.marks.key"></td>
+        <td data-l="help.marks"></td>
+      </tr>
+      <tr>
+        <th colspan="2" data-l="help.keys"></th>
+      </tr>
+      <tr>
+        <td><kbd>H</kbd></td>
+        <td data-l="help.h"></td>
+      </tr>
+      <tr>
+        <td><kbd>T</kbd></td>
+        <td data-l="help.t"></td>
+      </tr>
+      <tr>
+        <td><kbd>I</kbd></td>
+        <td data-l="help.i"></td>
+      </tr>
+      <tr>
+        <td><kbd>X</kbd></td>
+        <td data-l="help.x"></td>
+      </tr>
+      <tr>
+        <td><kbd>C</kbd></td>
+        <td data-l="help.c"></td>
+      </tr>
+      <tr>
+        <td><kbd>←</kbd> <kbd>→</kbd></td>
+        <td data-l="help.arrows"></td>
+      </tr>
+      <tr>
+        <td><kbd>M</kbd></td>
+        <td data-l="help.m"></td>
+      </tr>
+      <tr>
+        <td><kbd>Z</kbd></td>
+        <td data-l="help.z"></td>
+      </tr>
+      <tr>
+        <td><kbd>Esc</kbd></td>
+        <td data-l="help.esc"></td>
+      </tr>
+      <tr>
+        <td><kbd>F</kbd></td>
+        <td data-l="help.f"></td>
+      </tr>
+      <tr>
+        <td><kbd>1</kbd> – <kbd>6</kbd></td>
+        <td data-l="help.numbers"></td>
+      </tr>
+      <tr>
+        <td><kbd>0</kbd></td>
+        <td data-l="help.zero"></td>
+      </tr>
+      <tr>
+        <td><kbd>?</kbd></td>
+        <td data-l="help.question"></td>
+      </tr>
+    </table>
+    <button id="help-close" data-l="close"></button>
+  </div>
+</div>

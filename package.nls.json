@@ -1,0 +1,13 @@
+{
+  "description": "Look inside OpenSCAD assemblies: hide, fade, isolate and cut parts in a live 3D preview. Every part and every marked face has a short ID you can hand to an AI coding agent.",
+  "command.openPreview.title": "Open Preview to the Side",
+  "command.showOnlyThisFile.title": "Show Only This File in the Preview",
+  "command.followSavedFiles.title": "Follow Saved Files in the Preview",
+  "command.insertPartModule.title": "Insert the part() Module",
+  "command.showLog.title": "Show Log",
+  "config.followSavedFiles": "Switch the preview to whichever `.scad` file was saved last. When this is off, the preview stays on the current file, which is still updated when it changes.",
+  "config.openscadPath": "Path to an OpenSCAD program to use instead of the built-in one, for example `/usr/bin/openscad`. Leave empty to use the built-in OpenSCAD.",
+  "config.localApi.enabled": "Answer tools on this computer (an AI coding agent, a script) over HTTP on `127.0.0.1`: whether the last save built, which part or face an ID stands for, and requests to show a file. Nothing outside this computer can reach it. In several editor windows, the first one answers.",
+  "config.localApi.port": "The port the local API listens on.",
+  "capabilities.virtualWorkspaces": "Sukashi runs OpenSCAD on files on disk, so it needs a folder on a real file system."
+}

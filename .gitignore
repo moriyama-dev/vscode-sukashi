@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+release/
+engine/
+*.vsix
+.vscode-test/
+test/e2e/out/
+.env

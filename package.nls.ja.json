@@ -1,0 +1,13 @@
+{
+  "description": "OpenSCAD の組み立てモデルの中を見るための 3D プレビュー。パーツごとに、隠す・半透明にする・それだけ表示する・断面で切ることができます。パーツと、印を付けた面には短い ID が付き、AI のコーディングエージェントにそのまま伝えられます。",
+  "command.openPreview.title": "プレビューを横に開く",
+  "command.showOnlyThisFile.title": "プレビューをこのファイルに固定する",
+  "command.followSavedFiles.title": "プレビューで保存したファイルを追う",
+  "command.insertPartModule.title": "part() モジュールを挿入する",
+  "command.showLog.title": "ログを表示",
+  "config.followSavedFiles": "最後に保存された `.scad` ファイルに、プレビューを自動で切り替えます。オフにすると、今のファイルを表示し続けます（今のファイルが書き換わったときは、オフでも更新されます）。",
+  "config.openscadPath": "内蔵の OpenSCAD の代わりに使う OpenSCAD のパス（例：`/usr/bin/openscad`）。空のままなら、内蔵の OpenSCAD を使います。",
+  "config.localApi.enabled": "このパソコンの中のツール（AI のコーディングエージェントやスクリプト）に、`127.0.0.1` の HTTP で応答します。最後の保存がビルドできたか、ID がどのパーツ・どの面を指すかを答え、ファイルを表示する依頼を受けます。このパソコンの外からは届きません。エディターのウィンドウが複数あるときは、最初のウィンドウが応答します。",
+  "config.localApi.port": "ローカル API が待ち受けるポート。",
+  "capabilities.virtualWorkspaces": "Sukashi は、ディスク上のファイルに対して OpenSCAD を動かすので、実際のファイルシステム上のフォルダーが必要です。"
+}

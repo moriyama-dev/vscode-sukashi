@@ -1,0 +1,656 @@
+/* Colours come from the editor's theme where it has them, so the preview looks at home in any theme.
+   The values after the comma are for the page outside the editor (the tests open it in a plain browser). */
+body {
+  --f-bg: #eef0f3;
+  --f-widget: #ffffff;
+  --f-border: #d3d7de;
+  --f-text: #1d2430;
+  --f-muted: #667085;
+  --f-accent: #1d6fe0;
+  --f-danger: #b42318;
+  --f-danger-bg: #fef3f2;
+  --edge: #1f2937;
+  --mark: #d6246e;
+
+  --bg: var(--vscode-editor-background, var(--f-bg));
+  --widget: var(--vscode-editorWidget-background, var(--f-widget));
+  --surface: color-mix(in srgb, var(--widget) 92%, transparent);
+  --border: var(--vscode-editorWidget-border, var(--vscode-panel-border, var(--f-border)));
+  --text: var(--vscode-foreground, var(--f-text));
+  --muted: var(--vscode-descriptionForeground, var(--f-muted));
+  --accent: var(--vscode-focusBorder, var(--f-accent));
+  --on: var(--vscode-button-background, var(--f-accent));
+  --on-text: var(--vscode-button-foreground, #ffffff);
+  --danger: var(--vscode-errorForeground, var(--f-danger));
+  --danger-bg: var(--vscode-inputValidation-errorBackground, var(--f-danger-bg));
+  --grid: color-mix(in srgb, var(--text) 16%, var(--bg));
+  --grid-strong: color-mix(in srgb, var(--text) 34%, var(--bg));
+}
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light),
+body.theme-dark {
+  --f-bg: #1b1e24;
+  --f-widget: #22262e;
+  --f-border: #3a404b;
+  --f-text: #e6e9ee;
+  --f-muted: #98a2b3;
+  --f-accent: #5b9cf5;
+  --f-danger: #fda29b;
+  --f-danger-bg: #3a1c1a;
+  --edge: #0b0d11;
+  --mark: #ff5fa8;
+}
+:root {
+  /* Heights of the two bars; kept up to date from main.ts because both bars can wrap. */
+  --top: 36px;
+  --bottom: 34px;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(
+    --vscode-font-family,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    'Noto Sans CJK JP',
+    'Noto Sans JP',
+    sans-serif
+  );
+  font-size: var(--vscode-font-size, 13px);
+  line-height: 1.4;
+}
+[hidden] {
+  display: none !important;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+  touch-action: none;
+}
+#view.marking {
+  cursor: crosshair;
+}
+
+/* Marks the point the view is turning around while the left button is down. */
+#pivot {
+  position: fixed;
+  z-index: 1;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--f-accent);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+/* The pinned centre of rotation: a ring with a dot, so it does not look like the dot of a single drag. */
+#pin {
+  position: fixed;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  border: 2px solid var(--f-accent);
+  box-shadow:
+    0 0 0 1px #fff,
+    0 0 0 2px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px #fff;
+  pointer-events: none;
+  background: radial-gradient(circle, var(--f-accent) 0 3px, #fff 3px 4.5px, transparent 4.5px);
+}
+
+/* The ID of a marked face, hung just above the spot that was clicked. */
+.tag {
+  position: fixed;
+  z-index: 1;
+  transform: translate(-50%, calc(-100% - 7px));
+  padding: 0 6px;
+  border: 1px solid #fff;
+  border-radius: 9px;
+  background: var(--mark);
+  color: #fff;
+  font:
+    600 11px/1.6 ui-monospace,
+    'DejaVu Sans Mono',
+    monospace;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+.tag::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 1px;
+  height: 7px;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.5);
+}
+.tag:hover:not(:disabled) {
+  border-color: #fff;
+  filter: brightness(1.12);
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The file name is never cut: it wraps inside its button, and the bar grows with it. */
+#filebox {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+#file-button {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 8px;
+  text-align: left;
+  background: var(--surface);
+}
+#file-name,
+#file-list button {
+  overflow-wrap: anywhere;
+}
+.file-dir {
+  color: var(--muted);
+}
+.file-base {
+  font-weight: 600;
+}
+.caret {
+  flex: none;
+  color: var(--muted);
+}
+#file-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 6;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--widget);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+}
+#file-list button {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border-color: transparent;
+  border-radius: 5px;
+  text-align: left;
+}
+#file-list button:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+#file-list button[aria-selected='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.spacer {
+  flex: 1;
+}
+
+#topbar,
+#bottombar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  background: var(--surface);
+  backdrop-filter: blur(6px);
+  z-index: 3;
+}
+#topbar {
+  top: 0;
+  border-bottom: 1px solid var(--border);
+}
+#bottombar {
+  bottom: 0;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  min-height: 30px;
+}
+#status {
+  color: var(--muted);
+}
+
+/* Second row of the top bar: the controls that also have a key, so nobody has to remember the key. */
+#toolbar {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 22px;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.tools-label {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0 2px 0 6px;
+}
+.tools-label:first-child {
+  margin-left: 0;
+}
+.tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  font-size: 12px;
+}
+.tools button[aria-pressed='true'] {
+  background: var(--on);
+  border-color: var(--on);
+  color: var(--on-text);
+}
+.tools kbd {
+  font-size: 11px;
+  padding: 0 4px;
+  color: var(--muted);
+}
+.tools button[aria-pressed='true'] kbd {
+  color: var(--text);
+}
+
+#mouse-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 12px;
+}
+#mouse-hints b {
+  font-weight: 600;
+  color: var(--text);
+  margin-right: 5px;
+}
+#status.busy::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border: 2px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  vertical-align: -1px;
+}
+#status.bad {
+  color: var(--danger);
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #status.busy::before {
+    animation: none;
+  }
+}
+
+#panel {
+  position: fixed;
+  top: calc(var(--top) + 8px);
+  left: 8px;
+  width: min(290px, 42vw);
+  max-height: calc(100% - var(--top) - var(--bottom) - 16px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  backdrop-filter: blur(6px);
+  z-index: 2;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+}
+.panel-head button {
+  font-weight: 400;
+  font-size: 12px;
+}
+#parts {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+}
+#parts li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 5px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+#parts li:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+#parts li.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+#parts li.off .name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+#parts .swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  flex: none;
+}
+#parts .pid {
+  flex: none;
+  min-width: 3.4ch;
+  padding: 0 3px;
+  border-radius: 4px;
+  text-align: center;
+  font:
+    11px/1.5 ui-monospace,
+    'DejaVu Sans Mono',
+    monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+#parts li.selected .pid {
+  color: var(--text);
+}
+#parts .name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#parts .glass {
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+}
+#parts .glass[aria-pressed='true'] {
+  background: var(--on);
+  border-color: var(--on);
+  color: var(--on-text);
+}
+/* A marked face, listed under its part. */
+#parts li.mark {
+  padding-left: 26px;
+  cursor: default;
+  font-size: 12px;
+  color: var(--muted);
+}
+#parts li.mark .pid {
+  color: #fff;
+  background: var(--mark);
+  border-color: transparent;
+  font-weight: 600;
+}
+#parts li.mark.lost .pid {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+#parts li.mark.lost .name {
+  color: var(--danger);
+}
+#parts .remove {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+#panel-foot {
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+}
+#panel-foot button {
+  width: 100%;
+  font-size: 12px;
+}
+
+#cutbar {
+  position: fixed;
+  bottom: calc(var(--bottom) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 16px);
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  backdrop-filter: blur(6px);
+  z-index: 2;
+}
+#cut-pos {
+  width: 280px;
+  min-width: 60px;
+  flex-shrink: 1;
+}
+#cut-value {
+  min-width: 9ch;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#cutbar > span,
+#cutbar > button {
+  white-space: nowrap;
+}
+.seg {
+  display: inline-flex;
+}
+.seg button {
+  border-radius: 0;
+  margin-left: -1px;
+  padding: 2px 9px;
+}
+.seg button:first-child {
+  border-radius: 6px 0 0 6px;
+  margin-left: 0;
+}
+.seg button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.seg button.on {
+  background: var(--on);
+  border-color: var(--on);
+  color: var(--on-text);
+}
+
+#notice,
+#error {
+  position: fixed;
+  right: 8px;
+  z-index: 4;
+  max-width: min(560px, max(220px, calc(100% - 320px)));
+  border-radius: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+#notice {
+  top: calc(var(--top) + 8px);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+#error {
+  bottom: calc(var(--bottom) + 8px);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--text);
+}
+.error-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+  color: var(--danger);
+}
+#error pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 30vh;
+  overflow: auto;
+  font:
+    12px/1.45 ui-monospace,
+    'DejaVu Sans Mono',
+    monospace;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+.help-card {
+  max-width: min(760px, calc(100vw - 24px));
+  background: var(--widget);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 18px;
+  max-height: 90vh;
+  overflow: auto;
+}
+.help-card h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.help-card table {
+  border-collapse: collapse;
+}
+.help-card th {
+  text-align: left;
+  padding: 8px 0 2px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.help-card td {
+  padding: 2px 14px 2px 0;
+  vertical-align: top;
+  white-space: pre-line;
+}
+.help-card td:first-child {
+  white-space: nowrap;
+}
+.help-card button {
+  margin-top: 10px;
+}
+.settings-card {
+  width: min(520px, calc(100vw - 24px));
+}
+.settings-card h3 {
+  margin: 14px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.setting {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 5px 0;
+  cursor: pointer;
+}
+.setting input {
+  margin: 3px 0 0;
+  flex: none;
+}
+.setting small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 1px;
+  white-space: pre-line;
+}
+.setting small button {
+  margin-top: 4px;
+  padding: 1px 8px;
+  color: var(--text);
+}
+.setting-foot {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+kbd {
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 5px;
+  font:
+    12px ui-monospace,
+    monospace;
+  background: var(--surface);
+}

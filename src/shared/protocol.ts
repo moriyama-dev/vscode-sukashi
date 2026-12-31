@@ -1,0 +1,190 @@
+// What the extension and the page inside the preview say to each other.
+// Nothing here may depend on Node or on the DOM: both sides import it.
+
+export type Vec3 = [number, number, number];
+
+export interface PartInfo {
+  /** Short ID that stays with the part's name: P1, P2, ... */
+  id: string;
+  name: string;
+  /** The colour as written in the model ("SteelBlue", "[0, 0.5, 1]", "#aabbcc"), or "". */
+  color: string;
+  /** SHA-1 of the part's mesh. The mesh is asked for by this name. */
+  hash: string;
+  triangles: number;
+}
+
+/** A part() that produced nothing to show. */
+export interface Note {
+  part: string;
+  kind: 'empty' | 'flat';
+}
+
+/** One face of a part: a flat area, or a surface that curves smoothly. All lengths in mm. */
+export interface FaceInfo {
+  kind: 'flat' | 'curved';
+  area: number;
+  center: Vec3;
+  min: Vec3;
+  max: Vec3;
+  /** Unit vector pointing away from the solid (the average one for a curved surface). */
+  normal: Vec3;
+  triangles: number;
+}
+
+/** A face that somebody pointed at, so that it can be named: P9-1, P9-2, ... */
+export interface MarkInfo {
+  id: string;
+  part: string;
+  partId: string;
+  n: number;
+  /** Where the face was clicked. */
+  point: Vec3;
+  /** The face under the mark, or null when the model changed and nothing is there any more. */
+  face: FaceInfo | null;
+}
+
+export interface FileEntry {
+  /** Absolute path. */
+  path: string;
+  /** What is shown to people: the path inside the opened folder. */
+  label: string;
+}
+
+export interface ModelInfo {
+  file: string;
+  path: string;
+  parts: PartInfo[];
+}
+
+export interface Snapshot {
+  version: number;
+  /** Label of the file on screen, or null. */
+  file: string | null;
+  /** Its absolute path, for copying into a terminal or a chat. */
+  path: string | null;
+  files: FileEntry[];
+  /** True while the preview switches to whichever .scad file was saved last. */
+  follow: boolean;
+  /** True while the preview is held on one file. */
+  pinned: boolean;
+  status: 'idle' | 'building' | 'ok' | 'error';
+  error: string | null;
+  messages: string[];
+  notes: Note[];
+  /** True when the model has geometry outside every part(). */
+  stray: boolean;
+  ms: number;
+  updatedAt: string | null;
+  /** The last model that built. It stays on screen while a newer save has an error. */
+  model: ModelInfo | null;
+  marks: MarkInfo[];
+  engine: { kind: 'wasm' | 'native'; version: string };
+}
+
+export type CutAxis = 'x' | 'y' | 'z';
+
+/** How one model is being looked at. Remembered per file. */
+export interface SavedView {
+  hidden: string[];
+  glass: string[];
+  xray: boolean;
+  cut: { axis: CutAxis | null; t: number; flip: boolean };
+}
+
+/** Which hints are on screen. Remembered for the user. */
+export interface UiPrefs {
+  views: boolean;
+  actions: boolean;
+  mouse: boolean;
+}
+
+export const DEFAULT_UI: UiPrefs = { views: true, actions: true, mouse: true };
+
+/** Handed to the page when it is created. */
+export interface Boot {
+  strings: Record<string, string>;
+  ui: UiPrefs;
+}
+
+export type HostMessage =
+  | { type: 'state'; state: Snapshot; view: SavedView | null }
+  | { type: 'mesh'; hash: string; data: Uint8Array | null }
+  | { type: 'face'; part: string; hash: string; n: number; triangles: Uint32Array | null }
+  | { type: 'copied'; text: string; ok: boolean }
+  | { type: 'saved'; what: 'stl' | '3mf'; path: string | null; error: string | null };
+
+export type ViewerMessage =
+  | { type: 'ready'; webgl: boolean }
+  | { type: 'getMesh'; hash: string }
+  | { type: 'getFace'; part: string; hash: string; n: number }
+  | { type: 'select'; path: string }
+  | { type: 'setFollow'; follow: boolean }
+  | { type: 'unpin' }
+  | { type: 'saveView'; path: string; view: SavedView }
+  | { type: 'saveUi'; ui: UiPrefs }
+  | { type: 'copy'; text: string }
+  | { type: 'saveStl'; hash: string; name: string }
+  | { type: 'export3mf' }
+  | { type: 'addMark'; part: string; hash: string; triangle: number; point: Vec3 }
+  | { type: 'removeMark'; part: string; n: number };
+
+export function markId(partId: string, n: number): string {
+  return `${partId}-${n}`;
+}
+
+/** Two decimals at most, without trailing zeros: 12.5, 40, 0.71. */
+export function formatNumber(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+export function formatVec(v: Vec3): string {
+  return `[${v.map(formatNumber).join(', ')}]`;
+}
+
+/** The words that differ between languages in the description of a mark. */
+export interface MarkWords {
+  /** {0} ID, {1} part name, {2} part ID, {3} normal, {4} centre, {5}-{10} x/y/z from..to, {11} area, {12} clicked point */
+  flat: string;
+  curved: string;
+  /** {0} ID, {1} part name, {2} part ID, {3} clicked point */
+  lost: string;
+}
+
+export const MARK_WORDS_EN: MarkWords = {
+  flat: '{0}: flat face of "{1}" ({2}). Normal {3}. Centre {4} mm. Extent x {5}..{6}, y {7}..{8}, z {9}..{10} mm. Area {11} mm². Marked at {12}.',
+  curved:
+    '{0}: curved surface of "{1}" ({2}). Average normal {3}. Centre {4} mm. Extent x {5}..{6}, y {7}..{8}, z {9}..{10} mm. Area {11} mm². Marked at {12}.',
+  lost: '{0}: a mark on "{1}" ({2}) at {3}. The model changed and there is no face at that point any more.',
+};
+
+export function fill(template: string, args: readonly (string | number)[]): string {
+  return template.replace(/\{(\d+)\}/g, (whole, index: string) => {
+    const value = args[Number(index)];
+    return value === undefined ? whole : String(value);
+  });
+}
+
+/** One self-contained sentence that says which face a mark is on. Written for whoever edits the model. */
+export function describeMark(mark: MarkInfo, words: MarkWords = MARK_WORDS_EN): string {
+  const face = mark.face;
+  if (!face) {
+    return fill(words.lost, [mark.id, mark.part, mark.partId, formatVec(mark.point)]);
+  }
+  return fill(face.kind === 'flat' ? words.flat : words.curved, [
+    mark.id,
+    mark.part,
+    mark.partId,
+    formatVec(face.normal),
+    formatVec(face.center),
+    formatNumber(face.min[0]),
+    formatNumber(face.max[0]),
+    formatNumber(face.min[1]),
+    formatNumber(face.max[1]),
+    formatNumber(face.min[2]),
+    formatNumber(face.max[2]),
+    formatNumber(face.area),
+    formatVec(mark.point),
+  ]);
+}
