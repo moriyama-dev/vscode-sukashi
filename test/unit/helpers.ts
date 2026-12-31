@@ -26,7 +26,8 @@ export function engine(): Promise<Engine> {
 
 export async function tempDir(name: string): Promise<{ dir: string; remove: () => Promise<void> }> {
   const dir = await mkdtemp(path.join(os.tmpdir(), `sukashi-${name}-`));
-  return { dir, remove: () => rm(dir, { recursive: true, force: true }) };
+  // A store may still be saving in the background; Windows then refuses the first try.
+  return { dir, remove: () => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }) };
 }
 
 export async function build(dir: string, name: string, source: string): Promise<BuildResult> {

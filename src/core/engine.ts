@@ -41,6 +41,11 @@ export function windowsPathsIn(text: string): string {
     .replace(/(^|[^\w.\-/\\])\/UNC\/(?=[^/\s]+\/[^/\s])/gm, '$1//');
 }
 
+/** A text file that the engine wrote (an .echo file) names paths as the engine saw them. */
+export function engineText(engine: Engine, text: string): string {
+  return engine.unixLookingPaths ? windowsPathsIn(text) : text;
+}
+
 export async function resolveEngine(options: { bundledPath: string; nativePath?: string | null }): Promise<Engine> {
   let engine: Engine;
   if (options.nativePath) {
@@ -107,11 +112,7 @@ export function runEngine(
     });
     child.on('error', reject);
     child.on('close', (code) => {
-      resolve(
-        engine.unixLookingPaths
-          ? { code, stdout: windowsPathsIn(stdout), stderr: windowsPathsIn(stderr) }
-          : { code, stdout, stderr },
-      );
+      resolve({ code, stdout: engineText(engine, stdout), stderr: engineText(engine, stderr) });
     });
   });
 }

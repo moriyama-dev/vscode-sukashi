@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { Note } from '../shared/protocol';
-import { backendArgs, type Engine, type EngineResult, runEngine } from './engine';
+import { backendArgs, type Engine, type EngineResult, engineText, runEngine } from './engine';
 
 const PART_LINE = /^ECHO: "@part\|([^|]*)\|(.*)"$/;
 const MESSAGE_LINE = /^(ECHO|WARNING|DEPRECATED|ERROR|TRACE|UI-WARNING|FONT-WARNING)\b/;
@@ -83,12 +83,14 @@ export function stlTriangleCount(buffer: Buffer): number {
 
 function errorText(result: EngineResult, file: string): string {
   const dir = path.dirname(file) + path.sep;
+  // On Windows the engine names the folder with forward slashes.
+  const dirWithSlashes = dir.split(path.sep).join('/');
   const lines = (result.stderr + '\n' + result.stdout)
     .split(/\r?\n/)
     .map((line) => line.trimEnd())
     .filter((line) => line && !line.startsWith('Could not initialize localization'))
     .filter((line) => !PART_LINE.test(line))
-    .map((line) => line.split(dir).join(''));
+    .map((line) => line.split(dir).join('').split(dirWithSlashes).join(''));
   const important = lines.filter((line) => /error|can't|cannot|warning/i.test(line));
   return (
     (important.length ? important : lines.slice(-8)).join('\n') || `OpenSCAD exited with code ${String(result.code)}`
@@ -163,7 +165,7 @@ export async function buildModel(
     });
     // With an .echo output, OpenSCAD writes its messages (errors included)
     // into that file instead of stderr.
-    const echoText = await readFile(listFile, 'utf8').catch(() => '');
+    const echoText = engineText(engine, await readFile(listFile, 'utf8').catch(() => ''));
     if (listed.code !== 0) {
       const failed = { ...listed, stderr: `${listed.stderr}\n${echoText}` };
       return { ok: false, error: errorText(failed, file), messages: [], ms: Date.now() - started };

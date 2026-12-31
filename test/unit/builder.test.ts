@@ -104,7 +104,8 @@ test('a syntax error is returned as text with the line number, and becomes a pro
   assert.equal(result.ok, false);
   assert.ok(!result.ok);
   assert.match(result.error, /line 2/);
-  assert.ok(!result.error.includes(dir), 'the folder is not repeated in the message');
+  // By its last name: on Windows the engine spells the folder with forward slashes.
+  assert.ok(!result.error.includes(path.basename(dir)), 'the folder is not repeated in the message');
   const problems = parseProblems(result.error, path.join(dir, 'bad.scad'), 'error');
   assert.equal(problems.length, 1);
   assert.equal(problems[0].file, path.join(dir, 'bad.scad'));
