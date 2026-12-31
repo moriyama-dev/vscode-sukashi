@@ -88,7 +88,8 @@ function errorText(result: EngineResult, file: string): string {
   const lines = (result.stderr + '\n' + result.stdout)
     .split(/\r?\n/)
     .map((line) => line.trimEnd())
-    .filter((line) => line && !line.startsWith('Could not initialize localization'))
+    // What the built-in engine says on every run about files it does not have; not about the model.
+    .filter((line) => line && !/^(?:Could not initialize localization|Fontconfig error:)/.test(line))
     .filter((line) => !PART_LINE.test(line))
     .map((line) => line.split(dir).join('').split(dirWithSlashes).join(''));
   const important = lines.filter((line) => /error|can't|cannot|warning/i.test(line));

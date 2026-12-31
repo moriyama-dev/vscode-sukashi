@@ -99,6 +99,12 @@ test('an empty part and a 2D part are skipped with a note that says which', asyn
   ]);
 });
 
+test('text() is built with the fonts of this computer, on every system', async () => {
+  const result = await build(dir, 'label.scad', 'linear_extrude(2) text("Sukashi", size = 10);');
+  assert.ok(result.ok, result.ok ? '' : result.error);
+  assert.ok(result.parts[0].triangles > 100, 'the letters have a shape');
+});
+
 test('a syntax error is returned as text with the line number, and becomes a problem on that line', async () => {
   const result = await build(dir, 'bad.scad', 'cube(1);\ncube([1, 2, 3);\n');
   assert.equal(result.ok, false);
