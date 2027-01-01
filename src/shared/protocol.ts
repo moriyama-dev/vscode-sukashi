@@ -1,6 +1,8 @@
 // What the extension and the page inside the preview say to each other.
 // Nothing here may depend on Node or on the DOM: both sides import it.
 
+import type { PrintSettings, PrinterSize } from './printers';
+
 export type Vec3 = [number, number, number];
 
 export interface PartInfo {
@@ -99,6 +101,36 @@ export interface Snapshot {
 
 export type CutAxis = 'x' | 'y' | 'z';
 
+/** A piece on a plate of the print list. */
+export interface PrintPiece {
+  /** The part it is, or belongs to. */
+  part: string;
+  /** What it is called in the slicer: the part's name, with a number when the part falls into several pieces. */
+  name: string;
+  size: PrinterSize;
+  /** Its outline on the bed seen from above, in mm from the front left corner. */
+  outline: [x: number, y: number][];
+}
+
+/** One plate: what is printed in one go. */
+export interface PrintJob {
+  id: string;
+  pieces: PrintPiece[];
+  height: number;
+  /** True when the piece has to be moved by hand in the slicer, because it does not fit in the middle of the bed. */
+  nudge: boolean;
+  /** When it was last handed to Bambu Studio, or null. */
+  sentAt: string | null;
+}
+
+/** The parts that were set aside for printing, in jobs that fit the printer. */
+export interface PrintList {
+  /** What was on screen when the list was made. */
+  parts: { name: string; hash: string }[];
+  jobs: PrintJob[];
+  tooBig: { name: string; size: PrinterSize }[];
+}
+
 /** How one model is being looked at. Remembered per file. */
 export interface SavedView {
   hidden: string[];
@@ -122,6 +154,7 @@ export interface Boot {
   ui: UiPrefs;
   /** True when the page is the viewer of one file: there is nothing to choose or to follow. */
   fixed?: boolean;
+  print: PrintSettings;
 }
 
 /** Where the window button asks to be moved: a window of the page's own, or back among the other editors. */
@@ -137,6 +170,8 @@ export type HostMessage =
   | { type: 'saved'; what: 'stl' | '3mf'; path: string | null; error: string | null }
   /** `sent` parts went to Bambu Studio and `left` parts of the model stayed behind. */
   | { type: 'opened'; error: string | null; sent?: number; left?: number }
+  /** The print list of the model on screen, after anything that may have changed it. */
+  | { type: 'print'; settings: PrintSettings; list: PrintList | null; error: string | null }
   | { type: 'floating'; floating: boolean };
 
 export type ViewerMessage =
@@ -153,6 +188,13 @@ export type ViewerMessage =
   | { type: 'export3mf' }
   /** `only` names the parts to hand over: the ones that are shown. Without it, all of them. */
   | { type: 'openInBambuStudio'; only?: string[] }
+  /** Show the print list. One is made of the parts in `only` when there is none, or nothing of it was printed yet. */
+  | { type: 'openPrint'; only: string[] }
+  /** Make the print list again, of the parts in `only`. */
+  | { type: 'makePrint'; only: string[] }
+  | { type: 'setPrint'; settings: PrintSettings; only: string[] }
+  | { type: 'sendJob'; job: string }
+  | { type: 'clearPrint' }
   | { type: 'move'; to: WindowPlace }
   | { type: 'addMark'; part: string; hash: string; triangle: number; point: Vec3 }
   | { type: 'removeMark'; part: string; n: number };

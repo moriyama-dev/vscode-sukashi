@@ -16,12 +16,15 @@ import {
   type MarkInfo,
   type ModelInfo,
   type PartInfo,
+  type PrintJob,
+  type PrintList,
   type Progress,
   type SavedView,
   type Snapshot,
   type UiPrefs,
   type ViewerMessage,
 } from '../shared/protocol';
+import { type Bed, bedOf, CUSTOM, PRINTERS, type PrintSettings } from '../shared/printers';
 import { estimate } from '../shared/progress';
 import type { StringKey } from '../shared/strings';
 
@@ -478,6 +481,7 @@ async function loadModel(model: ModelInfo, savedView: SavedView | null): Promise
     }
   }
   modelVersion += 1;
+  renderPrint(); // an open print list may be out of date now
 }
 
 /** Puts the camera back where it was before the page was reloaded, if it was showing this model. */
@@ -1062,6 +1066,12 @@ window.addEventListener('keydown', (event) => {
     }
     return; // the checkboxes keep Space and Tab; the viewer's keys wait until the panel is closed
   }
+  if (!$('#print').hidden) {
+    if (event.key === 'Escape') {
+      closePrint();
+    }
+    return;
+  }
   const target = event.target as HTMLElement | null;
   const tag = target?.tagName;
   if (tag === 'SELECT' || tag === 'TEXTAREA') {
@@ -1426,15 +1436,310 @@ $('#btn-window').addEventListener('click', () => {
   send({ type: 'move', to: floating ? 'mainWindow' : 'newWindow' });
 });
 
-$('#btn-bambu').addEventListener('click', () => {
-  // What is on screen is what goes: hidden parts stay behind.
-  const shown = order.filter((name) => !view.hidden.has(name));
-  if (!shown.length) {
-    hint(t('hint.bambu.none'));
+// ---- print jobs --------------------------------------------------------------
+
+// What is on screen is divided into jobs of one plate each. The extension works
+// them out and keeps them; the page shows them and says which one goes next.
+let printSettings: PrintSettings = boot.print;
+let printList: PrintList | null = null;
+/** What the page is waiting for, as a text, or null. */
+let printWait: string | null = null;
+let printPath = '';
+/** Requests without an answer yet. Only the last answer counts: an earlier one knows nothing of what was typed since. */
+let printAsked = 0;
+
+function askPrint(message: ViewerMessage): void {
+  printAsked += 1;
+  send(message);
+}
+
+/** What is on screen is what goes: hidden parts stay behind. */
+function shownParts(): string[] {
+  return order.filter((name) => !view.hidden.has(name));
+}
+
+function choosePrint(change: Partial<PrintSettings>): void {
+  printSettings = { ...printSettings, ...change };
+  const open = !$('#print').hidden;
+  if (open && bedOf(printSettings)) {
+    printWait = t('print.working');
+  }
+  // Outside the list this only changes the setting, so no part is named.
+  askPrint({ type: 'setPrint', settings: printSettings, only: open ? shownParts() : [] });
+  renderPrint();
+}
+
+// The printer can be chosen in two places: in the settings, and above the print jobs.
+const printerBoxes = [...document.querySelectorAll<HTMLElement>('.printer-box')].map((box) => {
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', t('print.printer'));
+  select.append(
+    new Option(t('print.printer.none'), ''),
+    ...PRINTERS.map((printer) => new Option(printer.name, printer.id)),
+    new Option(t('print.printer.custom'), CUSTOM),
+  );
+  select.addEventListener('change', () => choosePrint({ printer: select.value }));
+  const room = document.createElement('span');
+  room.className = 'room';
+  const sizes = document.createElement('div');
+  sizes.className = 'sizes';
+  const inputs = (
+    [
+      ['width', t('print.width')],
+      ['depth', t('print.depth')],
+      ['height', t('print.height')],
+    ] as const
+  ).map(([key, text]) => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '20';
+    input.max = '3000';
+    input.addEventListener('change', () => {
+      if (input.value && input.checkValidity()) {
+        choosePrint({ size: { ...printSettings.size, [key]: input.valueAsNumber } });
+      } else {
+        input.value = String(printSettings.size[key]);
+      }
+    });
+    label.append(text, input, 'mm');
+    sizes.append(label);
+    return { key, input };
+  });
+  box.append(select, room, sizes);
+  return { select, room, sizes, inputs };
+});
+
+const SVG = 'http://www.w3.org/2000/svg';
+function svg<K extends keyof SVGElementTagNameMap>(
+  name: K,
+  attributes: Record<string, string | number>,
+): SVGElementTagNameMap[K] {
+  const element = document.createElementNS(SVG, name);
+  for (const [key, value] of Object.entries(attributes)) {
+    element.setAttribute(key, String(value));
+  }
+  return element;
+}
+
+/** A plate seen from above, with the front at the bottom. */
+function plateView(job: PrintJob, bed: Bed, label: string): SVGSVGElement {
+  const picture = svg('svg', { viewBox: `-2 -2 ${bed.width + 4} ${bed.depth + 4}`, role: 'img', 'aria-label': label });
+  picture.append(svg('rect', { class: 'bed', width: bed.width, height: bed.depth, rx: 4 }));
+  for (const rect of bed.excluded) {
+    picture.append(
+      svg('rect', {
+        class: 'keep-out',
+        x: rect.x0,
+        y: bed.depth - rect.y1,
+        width: rect.x1 - rect.x0,
+        height: rect.y1 - rect.y0,
+      }),
+    );
+  }
+  for (const piece of job.pieces) {
+    const part = parts.get(piece.part);
+    const shape = svg('polygon', { points: piece.outline.map(([x, y]) => `${x},${bed.depth - y}`).join(' ') });
+    shape.style.fill = part ? `#${part.color.getHexString()}` : 'var(--muted)';
+    const title = svg('title', {});
+    title.textContent = pieceText(piece);
+    shape.append(title);
+    picture.append(shape);
+  }
+  // The IDs go on top of every shape, where there is room to read them.
+  for (const piece of job.pieces) {
+    const id = parts.get(piece.part)?.id ?? '';
+    const middle = [0, 1].map((k) => {
+      const values = piece.outline.map((point) => point[k]);
+      return (Math.min(...values) + Math.max(...values)) / 2;
+    });
+    const height = Math.min(bed.width / 14, piece.size.width / (id.length * 0.62), piece.size.depth * 0.8);
+    if (id && height > bed.width / 40) {
+      const text = svg('text', { x: middle[0], y: bed.depth - middle[1], 'font-size': height });
+      text.textContent = id;
+      picture.append(text);
+    }
+  }
+  return picture;
+}
+
+function pieceText({ part, name, size }: PrintJob['pieces'][number]): string {
+  const label = `${parts.get(part)?.id ?? ''} ${name}`.trim();
+  return t('print.piece', label, ...[size.width, size.depth, size.height].map((value) => Math.round(value * 10) / 10));
+}
+
+function jobRow(job: PrintJob, index: number, next: boolean, bed: Bed): HTMLLIElement {
+  const row = document.createElement('li');
+  row.dataset.job = String(index + 1);
+  row.classList.toggle('sent', Boolean(job.sentAt));
+  row.classList.toggle('next', next);
+
+  const text = document.createElement('div');
+  text.className = 'job-text';
+  const head = document.createElement('div');
+  head.className = 'job-head';
+  const title = document.createElement('b');
+  title.textContent = t('print.job', index + 1);
+  const state = document.createElement('span');
+  state.className = 'job-state';
+  state.textContent = job.sentAt
+    ? t(
+        'print.sent',
+        new Date(job.sentAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short', hour12: false }),
+      )
+    : next
+      ? t('print.next')
+      : '';
+  head.append(title, state);
+  const list = document.createElement('ul');
+  for (const piece of job.pieces) {
+    const item = document.createElement('li');
+    item.textContent = `${parts.get(piece.part)?.id ?? ''} ${piece.name}`.trim();
+    item.title = pieceText(piece);
+    list.append(item);
+  }
+  const tall = document.createElement('small');
+  tall.textContent = t('print.tall', Math.round(job.height * 10) / 10);
+  text.append(head, list, tall);
+  if (job.nudge) {
+    const nudge = document.createElement('p');
+    nudge.className = 'nudge';
+    nudge.textContent = t('print.nudge');
+    text.append(nudge);
+  }
+  const open = document.createElement('button');
+  open.className = 'job-open';
+  open.classList.toggle('primary', next);
+  open.textContent = job.sentAt ? t('print.again') : t('print.open');
+  open.disabled = printWait !== null;
+  open.addEventListener('click', () => {
+    printWait = t('print.sending');
+    askPrint({ type: 'sendJob', job: job.id });
+    renderPrint();
+  });
+  text.append(open);
+  row.append(plateView(job, bed, t('print.plate', index + 1)), text);
+  return row;
+}
+
+/** Whether the list was made of something else than what is on screen now. */
+function printIsStale(list: PrintList): boolean {
+  const shown = shownParts().map((name) => `${parts.get(name)?.hash ?? ''} ${name}`);
+  return list.parts.map(({ name, hash }) => `${hash} ${name}`).join('\n') !== shown.join('\n');
+}
+
+function renderPrint(): void {
+  const bed = bedOf(printSettings);
+  for (const { select, room, sizes, inputs } of printerBoxes) {
+    select.value = printSettings.printer;
+    room.textContent = bed ? t('print.room', bed.middle.width, bed.middle.depth, bed.middle.height) : '';
+    sizes.hidden = printSettings.printer !== CUSTOM;
+    for (const { key, input } of inputs) {
+      if (input !== document.activeElement) {
+        input.value = String(printSettings.size[key]); // what is being typed is left alone
+      }
+    }
+  }
+  $<HTMLInputElement>('#print-flat').checked = printSettings.layFlat;
+  $<HTMLInputElement>('#print-split').checked = printSettings.split;
+  if ($('#print').hidden) {
     return;
   }
+  const list = bed ? printList : null;
+  const jobs = list?.jobs ?? [];
+  const waiting = printWait !== null;
+  const sent = jobs.filter((job) => job.sentAt).length;
+  $('#print-options').hidden = !bed;
+  $('#print-summary').textContent =
+    printWait ??
+    (!bed
+      ? t('print.choose')
+      : !list
+        ? shownParts().length
+          ? ''
+          : t('print.none')
+        : jobs.length && sent === jobs.length
+          ? t('print.alldone', jobs.length)
+          : t(
+              'print.summary',
+              jobs.length,
+              jobs.reduce((sum, job) => sum + job.pieces.length, 0),
+              sent,
+            ));
+  $('#print-stale').hidden = waiting || !list || !shownParts().length || !printIsStale(list);
+  const next = jobs.findIndex((job) => !job.sentAt);
+  $('#print-jobs').replaceChildren(...(bed ? jobs.map((job, i) => jobRow(job, i, i === next, bed)) : []));
+  $('#print-jobs').classList.toggle('waiting', waiting);
+  $('#print-toobig').hidden = !list?.tooBig.length;
+  $('#print-toobig ul').replaceChildren(
+    ...(list?.tooBig ?? []).map(({ name, size }) => {
+      const item = document.createElement('li');
+      const sides = [size.width, size.depth, size.height].map((value) => Math.round(value * 10) / 10);
+      item.textContent = t('print.piece', name, ...sides);
+      return item;
+    }),
+  );
+  $<HTMLButtonElement>('#print-clear').disabled = waiting || !list;
+  $<HTMLButtonElement>('#print-whole').disabled = waiting || !shownParts().length;
+  $<HTMLInputElement>('#print-flat').disabled = waiting;
+  $<HTMLInputElement>('#print-split').disabled = waiting;
+  for (const { select } of printerBoxes) {
+    select.disabled = waiting;
+  }
+}
+
+function openPrint(): void {
+  $('#help').hidden = true;
+  $('#print').hidden = false;
+  $('#print-error').hidden = true;
+  printPath = shownPath;
+  printList = null;
+  printWait = bedOf(printSettings) ? t('print.working') : null;
+  askPrint({ type: 'openPrint', only: shownParts() });
+  renderPrint();
+  $('#print-close').focus();
+}
+
+function closePrint(): void {
+  $('#print').hidden = true;
+  $('#btn-bambu').focus();
+}
+
+function showPrint(settings: PrintSettings, list: PrintList | null, error: string | null): void {
+  printAsked = Math.max(0, printAsked - 1);
+  if (printAsked) {
+    return;
+  }
+  printSettings = settings;
+  printList = list;
+  printWait = null;
+  $('#print-error').hidden = !error;
+  $('#print-error').textContent = error ? t('error.bambu', error) : '';
+  renderPrint();
+}
+
+$('#btn-bambu').addEventListener('click', openPrint);
+$('#print-close').addEventListener('click', closePrint);
+$('#print').addEventListener('click', (event) => {
+  if (event.target === $('#print')) {
+    closePrint();
+  }
+});
+$('#print-flat').addEventListener('change', () => choosePrint({ layFlat: $<HTMLInputElement>('#print-flat').checked }));
+$('#print-split').addEventListener('change', () => choosePrint({ split: $<HTMLInputElement>('#print-split').checked }));
+$('#print-remake').addEventListener('click', () => {
+  printWait = t('print.working');
+  askPrint({ type: 'makePrint', only: shownParts() });
+  renderPrint();
+});
+$('#print-clear').addEventListener('click', () => {
+  askPrint({ type: 'clearPrint' });
+  closePrint();
+});
+$('#print-whole').addEventListener('click', () => {
+  closePrint();
   $<HTMLButtonElement>('#btn-bambu').disabled = true; // until the extension answers
-  send({ type: 'openInBambuStudio', only: shown });
+  send({ type: 'openInBambuStudio', only: shownParts() });
 });
 
 // ---- file picker -------------------------------------------------------------
@@ -1607,6 +1912,9 @@ function applyState(state: Snapshot, savedView: SavedView | null): void {
   const files =
     current && !state.files.some((file) => file.path === current.path) ? [current, ...state.files] : state.files;
   renderFiles(files, current);
+  if (!$('#print').hidden && shownPath !== printPath) {
+    closePrint(); // its list belongs to the model that was on screen before
+  }
   $('#filebox').hidden = !current || fixed;
   $('#btn-path').hidden = !shownPath;
   $('#btn-path').title = t('path.copy.title', shownPath);
@@ -1728,6 +2036,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         hint(t('hint.saved', message.path));
       }
       break;
+    case 'print':
+      showPrint(message.settings, message.list, message.error);
+      break;
     case 'floating':
       showFloating(message.floating);
       break;
@@ -1765,6 +2076,7 @@ new MutationObserver(applyTheme).observe(document.body, { attributes: true, attr
 showBusy(null, ''); // until the extension has answered: OpenSCAD is being started
 resize();
 applyUi();
+renderPrint();
 renderPin();
 applyTheme();
 send({ type: 'ready', webgl: true });

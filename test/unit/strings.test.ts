@@ -13,6 +13,7 @@ import {
   markId,
   type MarkInfo,
 } from '../../src/shared/protocol';
+import { parsePrintSettings } from '../../src/shared/printers';
 import { STRINGS } from '../../src/shared/strings';
 import { REPO } from './helpers';
 
@@ -104,7 +105,7 @@ test('the page is one document with its texts handed over, and nothing in it can
   const page = renderPage({
     scriptSrc: 'https://x.example/viewer.js?a=1&b="2"',
     styleSrc: 'viewer.css',
-    boot: { strings: { evil: '"><script>alert(1)</script>' }, ui: DEFAULT_UI },
+    boot: { strings: { evil: '"><script>alert(1)</script>' }, ui: DEFAULT_UI, print: parsePrintSettings(null) },
     lang: 'ja',
     csp: "default-src 'none'",
     nonce: 'abc123',

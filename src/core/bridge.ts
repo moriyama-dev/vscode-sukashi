@@ -6,9 +6,20 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { HostMessage, SavedView, Snapshot, UiPrefs, Vec3, WindowPlace } from '../shared/protocol';
+import { bedOf, parsePrintSettings, type PrintSettings } from '../shared/printers';
+import type {
+  HostMessage,
+  ModelInfo,
+  PrintList,
+  SavedView,
+  Snapshot,
+  UiPrefs,
+  Vec3,
+  WindowPlace,
+} from '../shared/protocol';
+import type { PartMesh, PrintLists } from './print-list';
 import type { Session } from './session';
-import { isRecord, type Log } from './state-file';
+import { isRecord, type Log, serial } from './state-file';
 
 /** A part to hand to another program: the name its file gets (without the ending) and the mesh to copy. */
 export interface PartFile {
@@ -28,6 +39,12 @@ export interface BridgeServices {
    * with them. `model` names the folder they go into. Returns the files.
    */
   openInBambuStudio(model: string, parts: PartFile[]): Promise<string[]>;
+  /** Writes one print job as a file with this name (without the ending) and starts Bambu Studio with it. */
+  openPlate(model: string, name: string, data: Uint8Array): Promise<string>;
+  /** The print lists, shared by every page. */
+  prints: PrintLists;
+  printSettings(): PrintSettings;
+  savePrintSettings(settings: PrintSettings): Promise<void>;
   loadView(modelPath: string): SavedView | null;
   saveView(modelPath: string, view: SavedView): void;
   saveUi(ui: UiPrefs): void;
@@ -101,6 +118,8 @@ function modelName(modelPath: string): string {
 
 export class Bridge {
   private readonly subscriptions: { dispose(): void }[];
+  /** What the page asks of the print list is done in the order it was asked for. */
+  private readonly printing = serial();
 
   constructor(
     private readonly session: Session,
@@ -218,6 +237,51 @@ export class Bridge {
       case 'openInBambuStudio':
         await this.openInBambuStudio(isStrings(message.only) ? message.only : null);
         return;
+      case 'openPrint':
+        await this.print(async (model) => {
+          const settings = this.services.printSettings();
+          const list = await this.services.prints.get(model.path, settings);
+          const shown = this.shown(model, message.only);
+          // A list that is under way is never thrown away unasked.
+          return list && !this.replaceable(list, shown) ? list : this.makePrint(model, shown, settings);
+        });
+        return;
+      case 'makePrint':
+        await this.print((model) =>
+          this.makePrint(model, this.shown(model, message.only), this.services.printSettings()),
+        );
+        return;
+      case 'setPrint': {
+        const settings = parsePrintSettings(message.settings);
+        await this.print(async (model) => {
+          const list = await this.services.prints.get(model.path, settings);
+          return list ?? this.makePrint(model, this.shown(model, message.only), settings);
+        }, settings);
+        return;
+      }
+      case 'sendJob':
+        await this.print(async (model) => {
+          const { prints } = this.services;
+          const id = String(message.job);
+          const job = await prints.file(model.path, id);
+          if (job) {
+            const file = await this.services.openPlate(
+              modelName(model.path),
+              `${modelName(model.path)}-${job.number}`,
+              job.data,
+            );
+            await prints.sent(model.path, id);
+            this.log(`Bambu Studio was started with ${file}`);
+          }
+          return prints.get(model.path, this.services.printSettings());
+        });
+        return;
+      case 'clearPrint':
+        await this.print(async (model) => {
+          await this.services.prints.clear(model.path);
+          return null;
+        });
+        return;
       case 'addMark':
         if (typeof message.part === 'string' && typeof message.hash === 'string' && isVec3(message.point)) {
           await session.addMark(message.part, message.hash, Number(message.triangle), message.point);
@@ -231,6 +295,61 @@ export class Bridge {
       default:
         return;
     }
+  }
+
+  /** The parts of the model that are named in `only`, with their meshes. */
+  private shown(model: ModelInfo, only: unknown): PartMesh[] {
+    const names = new Set(isStrings(only) ? only : []);
+    return model.parts
+      .filter((part) => names.has(part.name))
+      .map(({ name, hash }) => {
+        const mesh = this.session.meshFile(hash);
+        if (!mesh) {
+          throw new Error(`The mesh of ${name} is missing.`);
+        }
+        return { name, hash, mesh };
+      });
+  }
+
+  /** Whether a list may make way for what is on screen now: nothing of it was sent, or everything. */
+  private replaceable(list: PrintList, shown: PartMesh[]): boolean {
+    const key = (parts: { name: string; hash: string }[]): string =>
+      JSON.stringify(parts.map(({ name, hash }) => [name, hash]));
+    const sent = list.jobs.filter((job) => job.sentAt).length;
+    return shown.length > 0 && key(list.parts) !== key(shown) && (sent === 0 || sent === list.jobs.length);
+  }
+
+  private async makePrint(model: ModelInfo, parts: PartMesh[], settings: PrintSettings): Promise<PrintList | null> {
+    // Without a printer there is nothing to work the jobs out for: the page asks for one.
+    return bedOf(settings) && parts.length ? this.services.prints.make(model.path, parts, settings) : null;
+  }
+
+  /**
+   * Does something with the print list of the model on screen, then tells the page how the list is now.
+   * `change` are new settings to keep first.
+   */
+  private print(step: (model: ModelInfo) => Promise<PrintList | null>, change?: PrintSettings): Promise<void> {
+    return this.printing(() => this.printStep(step, change));
+  }
+
+  private async printStep(
+    step: (model: ModelInfo) => Promise<PrintList | null>,
+    change?: PrintSettings,
+  ): Promise<void> {
+    const model = this.session.snapshot().model;
+    let list: PrintList | null;
+    let error: string | null = null;
+    try {
+      if (change) {
+        await this.services.savePrintSettings(change);
+      }
+      list = model && (await step(model));
+    } catch (err) {
+      error = (err as Error).message;
+      this.log(`print list: ${error}`);
+      list = model && (await this.services.prints.get(model.path, this.services.printSettings()).catch(() => null));
+    }
+    this.post({ type: 'print', settings: this.services.printSettings(), list, error });
   }
 
   private async saveStl(hash: string, name: string): Promise<void> {

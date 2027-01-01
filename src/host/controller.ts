@@ -4,7 +4,7 @@
 // the local API), so the extension costs nothing until then.
 
 import { randomBytes } from 'node:crypto';
-import { copyFile, mkdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as vscode from 'vscode';
 
@@ -16,13 +16,16 @@ import { IDLE, isSukashiListening, type LocalApi, startLocalApi } from '../core/
 import { type MarkStore, openMarkStore } from '../core/marks';
 import { openTimeStore, type TimeStore } from '../core/times';
 import { renderPage, viewerStrings } from '../core/page';
+import { openPrintLists, type PrintLists } from '../core/print-list';
 import { parseProblems, type Problem } from '../core/problems';
 import { Session } from '../core/session';
 import { findBambuStudio, type Program, startProgram } from '../core/slicer';
 import { defaultStateDir } from '../core/state-file';
+import { parsePrintSettings, type PrintSettings } from '../shared/printers';
 import {
   DEFAULT_UI,
   type HostMessage,
+  type PrintList,
   type SavedView,
   type Snapshot,
   type UiPrefs,
@@ -119,6 +122,7 @@ export class Controller implements vscode.Disposable {
   private stores: Promise<{ ids: IdStore; marks: MarkStore; times: TimeStore }> | null = null;
   /** What each session has to say in the Problems list, by file. */
   private readonly problemsBy = new Map<Session, Map<string, vscode.Diagnostic[]>>();
+  private readonly prints: PrintLists;
   private api: LocalApi | null = null;
   private apiTimer: NodeJS.Timeout | null = null;
   private apiNote = '';
@@ -147,6 +151,7 @@ export class Controller implements vscode.Disposable {
     private readonly context: vscode.ExtensionContext,
     private readonly output: vscode.LogOutputChannel,
   ) {
+    this.prints = openPrintLists(path.join(context.globalStorageUri.fsPath, 'print-lists'), this.log);
     this.statusItem.command = 'sukashi.showLog';
     this.subscriptions.push(
       this.diagnostics,
@@ -737,6 +742,7 @@ export class Controller implements vscode.Disposable {
         strings: viewerStrings((english) => vscode.l10n.t(english)),
         ui: { ...DEFAULT_UI, ...this.context.globalState.get<Partial<UiPrefs>>(UI_KEY) },
         fixed,
+        print: this.printSettings(),
       },
       lang: vscode.env.language,
       // The page loads its one script and one style sheet from the extension, and nothing else.
@@ -747,6 +753,55 @@ export class Controller implements vscode.Disposable {
 
   private views(): Record<string, SavedView> {
     return this.context.workspaceState.get<Record<string, SavedView>>(VIEWS_KEY) ?? {};
+  }
+
+  private printSettings(): PrintSettings {
+    const config = vscode.workspace.getConfiguration('sukashi.print');
+    return parsePrintSettings({
+      printer: config.get('printer'),
+      size: config.get('size'),
+      layFlat: config.get('layFlat'),
+      split: config.get('split'),
+    });
+  }
+
+  /**
+   * Starts Bambu Studio with the files that `write` puts into the folder of a model. The folder is kept
+   * with the extension's own data, so that nothing appears among the user's files.
+   */
+  private async handToBambuStudio(
+    model: string,
+    title: string,
+    write: (folder: string) => Promise<string[]>,
+  ): Promise<string[]> {
+    const configured = vscode.workspace.getConfiguration('sukashi').get<string>('bambuStudioPath', '').trim();
+    const program = await this.bambuStudio.find(configured);
+    if (!program) {
+      throw new Error(
+        configured
+          ? vscode.l10n.t('Bambu Studio was not found at {0}. Check the setting "sukashi.bambuStudioPath".', configured)
+          : vscode.env.remoteName
+            ? vscode.l10n.t(
+                'Bambu Studio was not found on the computer this folder is on. Use "Save 3MF" and open the file on your own computer.',
+              )
+            : vscode.l10n.t(
+                'Bambu Studio was not found on this computer. Install it, or put its path in the setting "sukashi.bambuStudioPath".',
+              ),
+      );
+    }
+    const root = path.join(this.context.globalStorageUri.fsPath, 'bambu-studio');
+    return vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Window,
+        title: vscode.l10n.t('Sukashi: opening {0} in Bambu Studio', title),
+      },
+      async () => {
+        await rm(path.join(root, `${model}.3mf`), { force: true }); // what version 0.2.0 wrote
+        const files = await write(path.join(root, model));
+        await this.bambuStudio.start(program, files);
+        return files;
+      },
+    );
   }
 
   private services(screen: Screen): BridgeServices {
@@ -776,45 +831,35 @@ export class Controller implements vscode.Disposable {
         );
         return file;
       },
-      openInBambuStudio: async (model, parts) => {
-        const configured = vscode.workspace.getConfiguration('sukashi').get<string>('bambuStudioPath', '').trim();
-        const program = await this.bambuStudio.find(configured);
-        if (!program) {
-          throw new Error(
-            configured
-              ? vscode.l10n.t(
-                  'Bambu Studio was not found at {0}. Check the setting "sukashi.bambuStudioPath".',
-                  configured,
-                )
-              : vscode.env.remoteName
-                ? vscode.l10n.t(
-                    'Bambu Studio was not found on the computer this folder is on. Use "Save 3MF" and open the file on your own computer.',
-                  )
-                : vscode.l10n.t(
-                    'Bambu Studio was not found on this computer. Install it, or put its path in the setting "sukashi.bambuStudioPath".',
-                  ),
-          );
-        }
+      openInBambuStudio: (model, parts) =>
         // One folder per model name, filled again on every click, with one file per part:
-        // Bambu Studio names each object after its file. It is kept with the extension's
-        // own data, so that nothing appears among the user's files.
-        const root = path.join(this.context.globalStorageUri.fsPath, 'bambu-studio');
-        const folder = path.join(root, model);
-        const files = parts.map((part) => path.join(folder, `${part.name}.stl`));
-        await vscode.window.withProgress(
-          {
-            location: vscode.ProgressLocation.Window,
-            title: vscode.l10n.t('Sukashi: opening {0} in Bambu Studio', model),
-          },
-          async () => {
-            await rm(folder, { recursive: true, force: true });
-            await rm(path.join(root, `${model}.3mf`), { force: true }); // what version 0.2.0 wrote
-            await mkdir(folder, { recursive: true });
-            await Promise.all(parts.map((part, index) => copyFile(part.mesh, files[index])));
-            await this.bambuStudio.start(program, files);
-          },
-        );
-        return files;
+        // Bambu Studio names each object after its file.
+        this.handToBambuStudio(model, model, async (folder) => {
+          const files = parts.map((part) => path.join(folder, `${part.name}.stl`));
+          await rm(folder, { recursive: true, force: true });
+          await mkdir(folder, { recursive: true });
+          await Promise.all(parts.map((part, index) => copyFile(part.mesh, files[index])));
+          return files;
+        }),
+      openPlate: async (model, name, data) => {
+        const [file] = await this.handToBambuStudio(model, name, async (folder) => {
+          const target = path.join(folder, `${name}.3mf`);
+          await mkdir(folder, { recursive: true });
+          await writeFile(target, data);
+          return [target];
+        });
+        return file;
+      },
+      prints: this.prints,
+      printSettings: () => this.printSettings(),
+      savePrintSettings: async (settings) => {
+        const config = vscode.workspace.getConfiguration('sukashi.print');
+        const now = this.printSettings();
+        for (const key of ['printer', 'size', 'layFlat', 'split'] as const) {
+          if (JSON.stringify(now[key]) !== JSON.stringify(settings[key])) {
+            await config.update(key, settings[key], vscode.ConfigurationTarget.Global);
+          }
+        }
       },
       loadView: (modelPath) => this.views()[modelPath] ?? null,
       saveView: (modelPath, view) => {
@@ -1003,6 +1048,12 @@ export class Controller implements vscode.Disposable {
           fromPage: (message) => this.fromScreen(screen, message),
         }
       : null;
+  }
+
+  /** The print list of the model in the preview. */
+  printList(): Promise<PrintList | null> {
+    const model = this.session?.snapshot().model?.path;
+    return model ? this.prints.get(model, this.printSettings()) : Promise.resolve(null);
   }
 
   previewFloating(): boolean {

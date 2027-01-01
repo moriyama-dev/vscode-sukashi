@@ -10,7 +10,9 @@ import { FolderSource, isIgnored, scanScadFiles } from '../../src/core/folder-so
 import { openIdStore } from '../../src/core/ids';
 import { openMarkStore } from '../../src/core/marks';
 import { openTimeStore } from '../../src/core/times';
+import { openPrintLists } from '../../src/core/print-list';
 import { Session } from '../../src/core/session';
+import { DEFAULT_SIZE, type PrintSettings } from '../../src/shared/printers';
 import type { HostMessage, Progress, SavedView, Snapshot } from '../../src/shared/protocol';
 import { engine, HELPER, tempDir, until } from './helpers';
 
@@ -266,6 +268,7 @@ test('the whole model is written as one 3MF file', async () => {
 // ---- the bridge between a session and the page that draws it ----
 
 let bambuStudioMissing = false;
+let printSettings: PrintSettings = { printer: '', size: DEFAULT_SIZE, layFlat: true, split: true };
 
 function connect(fixed = false): {
   bridge: Bridge;
@@ -298,6 +301,21 @@ function connect(fixed = false): {
       const targets = parts.map((part) => file(`handed-${model}-${part.name}.stl`));
       await Promise.all(parts.map((part, index) => copyFile(part.mesh, targets[index])));
       return targets;
+    },
+    openPlate: async (model, name, data) => {
+      calls.push(`plate ${model}/${name}`);
+      if (bambuStudioMissing) {
+        throw new Error('Bambu Studio was not found.');
+      }
+      const target = file(`handed-${name}.3mf`);
+      await writeFile(target, data);
+      return target;
+    },
+    prints: openPrintLists(path.join(stateDir, 'print-lists')),
+    printSettings: () => printSettings,
+    savePrintSettings: (settings) => {
+      printSettings = settings;
+      return Promise.resolve();
     },
     loadView: (modelPath) => views.get(modelPath) ?? null,
     saveView: (modelPath, view) => void views.set(modelPath, view),
@@ -472,6 +490,72 @@ test('only the parts that are shown go to Bambu Studio', async () => {
       ],
     );
   } finally {
+    bridge.dispose();
+  }
+});
+
+test('print jobs wait for a printer, go out one by one, and are kept', async () => {
+  const { bridge, posts, calls } = connect();
+  const list = (): Extract<HostMessage, { type: 'print' }> => {
+    const last = posts.filter((message) => message.type === 'print').at(-1);
+    assert.ok(last);
+    return last;
+  };
+  const only = ['base', 'lid'];
+  const small = { width: 20, depth: 20, height: 20 }; // room for one part at a time
+  try {
+    await bridge.handle({ type: 'openPrint', only });
+    assert.equal(list().list, null);
+    assert.equal(list().error, null, 'no printer yet: the page asks for one');
+
+    await bridge.handle({ type: 'setPrint', settings: { printer: 'custom', size: small }, only });
+    assert.equal(list().settings.printer, 'custom');
+    assert.equal(list().list?.jobs.length, 2);
+    const [first, second] = list().list?.jobs ?? [];
+
+    bambuStudioMissing = true;
+    await bridge.handle({ type: 'sendJob', job: first.id });
+    assert.match(list().error ?? '', /not found/);
+    assert.equal(list().list?.jobs[0].sentAt, null, 'a job that did not get there is not marked');
+    bambuStudioMissing = false;
+    await bridge.handle({ type: 'sendJob', job: first.id });
+    assert.equal(list().error, null);
+    assert.ok(list().list?.jobs[0].sentAt);
+    assert.equal(list().list?.jobs[1].sentAt, null);
+    assert.deepEqual(calls, ['plate box/box-1', 'plate box/box-1']);
+    assert.equal((await readFile(file('handed-box-1.3mf'))).subarray(0, 2).toString(), 'PK');
+
+    // A list that is under way stays, whatever is shown now. It is made again only when asked to.
+    await bridge.handle({ type: 'openPrint', only: ['lid'] });
+    assert.deepEqual(
+      list().list?.jobs.map((job) => job.id),
+      [first.id, second.id],
+    );
+    await bridge.handle({ type: 'sendJob', job: 'gone' });
+    assert.equal(calls.length, 2);
+    await bridge.handle({ type: 'makePrint', only: ['lid'] });
+    assert.deepEqual(
+      list().list?.parts.map((part) => part.name),
+      ['lid'],
+    );
+    // Nothing of this one was sent, so it follows what is on screen.
+    await bridge.handle({ type: 'openPrint', only });
+    assert.equal(list().list?.jobs.length, 2);
+    // Everything of this one was sent: the next one may begin.
+    for (const job of list().list?.jobs ?? []) {
+      await bridge.handle({ type: 'sendJob', job: job.id });
+    }
+    await bridge.handle({ type: 'openPrint', only });
+    assert.ok(list().list?.jobs.every((job) => job.sentAt));
+    await bridge.handle({ type: 'openPrint', only: ['base'] });
+    assert.equal(list().list?.jobs.length, 1);
+
+    await bridge.handle({ type: 'clearPrint' });
+    assert.equal(list().list, null);
+    await bridge.handle({ type: 'openPrint', only: 'lid' });
+    assert.equal(list().list, null, 'no part was named');
+  } finally {
+    bambuStudioMissing = false;
     bridge.dispose();
   }
 });

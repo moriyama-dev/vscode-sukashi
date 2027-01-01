@@ -18,7 +18,7 @@ Found a problem or have an idea? [Open an issue on GitHub](https://github.com/mo
 - **Marks on faces.** Point at one face of a part and it gets its own ID (`P9-1`). Copying it gives a full description of the face: which part, which way it looks, where it is and how large it is.
 - **Errors in the Problems panel.** OpenSCAD's errors and warnings appear on the line they are about. The last shape that worked stays on screen.
 - **Export.** Save the whole model as 3MF for your slicer, or one part as STL.
-- **Open in Bambu Studio.** One button opens the parts that are shown in Bambu Studio, each as an object of its own.
+- **Print with Bambu Studio.** Choose your printer, and the parts that are shown are divided into print jobs of one plate each. The jobs are kept, and open in Bambu Studio one after another.
 - **A viewer for `.scad` files.** Open a `.scad` file with Sukashi as its editor and its tab is the 3D model, the way a picture opens as a picture.
 - **A window of its own.** A button moves the preview or a viewer into its own window, for example on another screen, and back.
 - **A local API for tools**, off by default: an AI coding agent or a script can read whether the last save built and what an ID stands for.
@@ -75,15 +75,28 @@ Several files can be open in viewers at once, each in its own tab. A viewer is b
 
 The button with the arrow, at the top right of the preview and of every viewer, moves that page into a window of its own. Put it on another screen and keep the editor where it was. The same button brings it back. The commands are **Sukashi: Move to New Window** and **Sukashi: Move Back to Main Window**.
 
-### Open in Bambu Studio
+### Print with Bambu Studio
 
-**Open in Bambu Studio** at the top of the page starts Bambu Studio with the parts that are on screen. Hide the parts you do not want to print first: hidden parts stay behind, and the page says how many went and how many did not.
+**Open in Bambu Studio** at the top of the page divides the parts that are on screen into **print jobs that fit your printer**. Hide the parts you do not want to print first.
 
-Every part goes as an STL file of its own, named after the part, so that Bambu Studio gets separate objects with those names. When there are several, Bambu Studio asks _Load these files as a single object with multiple parts?_ Answer **No**, and each part becomes an object that you can lay down with **Auto orient** and spread over the plate with **Arrange**; Bambu Studio does not do either by itself. A part that is made of separate pieces, such as a left and a right leg, arrives as one object: use **Split to objects** on it first. Answer **Yes** to keep the parts where they are in the model, as one object.
+1. **Choose your 3D printer.** Once is enough; **Settings** has the same choice. The Bambu Lab printers are in the list, and the size they can print follows from that. For any other printer, enter its width, depth and height.
+2. **Open the jobs one after another.** A job is one plate. Press **Open in Bambu Studio** on the job that says **Next**, print it, then come back for the following one. A job that was handed over shows when.
 
-The files are kept with the data of the extension, not among your models, and are replaced at the next click for the same model. They carry shapes only, not the colours of the parts. Use **Save 3MF** when you want the whole model as one file.
+Every part is turned so that it lies on a flat side and needs little support, and is placed at least 6 mm from the next one. Shapes of one part that do not touch, such as a left and a right leg, are placed one by one (lettering stays together). Both can be switched off. Bambu Studio gets a 3MF file with everything in its place, and each part is an object of its own with its name. It notes that the file is not from Bambu Lab; that is fine. Parts that are too large for the printer are listed with their size.
 
-Sukashi looks for Bambu Studio where it is normally installed: on the `PATH` or as a Flatpak on Linux, in `Applications` on macOS, under `Program Files` on Windows. If yours is somewhere else, put its path in the setting `sukashi.bambuStudioPath`. The button was tried with the Flatpak on Linux; on macOS and Windows it has not been tried on a real computer yet.
+**The list stays.** It is saved together with the shapes, so you can go on hours later, or after the editor was closed. A list that is under way does not change when the model does; when the screen shows something else, the page says so and offers **Make the list again from what is shown**. When you change the printer, only the jobs that were not handed over yet are divided again.
+
+Good to know:
+
+- The side a part lies on is worked out from its flat sides, overhangs and height. Turn it in Bambu Studio when strength or looks call for another side.
+- Bambu Studio keeps its own choice of printer. Set it to the same one.
+- The prime tower of a print in several colours is not taken into account.
+- The colours of the parts are not carried over.
+- **Hand over without dividing** opens all parts that are shown at once, as they stand in the model. When Bambu Studio asks _Load these files as a single object with multiple parts?_, answer **No** to get separate objects.
+
+The files are kept with the extension's own data, not among your models. For the whole model in one file, use **Save 3MF**.
+
+Sukashi looks for Bambu Studio where it is normally installed: on the `PATH` or as a Flatpak on Linux, in `Applications` on macOS, under `Program Files` on Windows. If yours is somewhere else, put its path in the setting `sukashi.bambuStudioPath`. This was tried with the Flatpak of Bambu Studio 2.9.2 on Linux; on macOS and Windows it has not been tried on a real computer yet.
 
 Bambu Studio is a product of Bambu Lab. Sukashi is not affiliated with Bambu Lab.
 
@@ -166,13 +179,17 @@ The API listens on `127.0.0.1` only, so nothing outside the computer can reach i
 
 ## Settings
 
-| Setting                    | Default | What it does                                                |
-| -------------------------- | ------- | ----------------------------------------------------------- |
-| `sukashi.followSavedFiles` | on      | Switch the preview to whichever `.scad` file was saved last |
-| `sukashi.openscadPath`     | empty   | An OpenSCAD program to use instead of the built-in one      |
-| `sukashi.bambuStudioPath`  | empty   | Where Bambu Studio is, when Sukashi does not find it itself |
-| `sukashi.localApi.enabled` | off     | Answer tools on this computer over HTTP                     |
-| `sukashi.localApi.port`    | `4780`  | The port of the local API                                   |
+| Setting                    | Default         | What it does                                                |
+| -------------------------- | --------------- | ----------------------------------------------------------- |
+| `sukashi.followSavedFiles` | on              | Switch the preview to whichever `.scad` file was saved last |
+| `sukashi.openscadPath`     | empty           | An OpenSCAD program to use instead of the built-in one      |
+| `sukashi.bambuStudioPath`  | empty           | Where Bambu Studio is, when Sukashi does not find it itself |
+| `sukashi.print.printer`    | empty           | Your 3D printer                                             |
+| `sukashi.print.size`       | 220 × 220 × 250 | The size of a printer that is not in the list, in mm        |
+| `sukashi.print.layFlat`    | on              | Lay the parts of a print job flat                           |
+| `sukashi.print.split`      | on              | Place separate shapes one by one in a print job             |
+| `sukashi.localApi.enabled` | off             | Answer tools on this computer over HTTP                     |
+| `sukashi.localApi.port`    | `4780`          | The port of the local API                                   |
 
 ## Good to know
 

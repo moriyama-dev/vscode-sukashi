@@ -517,8 +517,14 @@ try {
   assert.equal((await partState('case')).glass, true);
   ok('the parts list hides and fades parts too');
 
-  // Bambu Studio gets what is on screen: every shown part as a file of its own, the hidden one not.
+  // The print list asks for the printer first. Without one the parts can still go as they are.
   await page.locator('#btn-bambu').click();
+  assert.match(await text('#print-summary'), /先に、使っている 3D プリンターを選んでください/);
+  assert.equal(await page.locator('#print-jobs > li').count(), 0);
+  await shot('06b-print-no-printer');
+  // Bambu Studio gets what is on screen: every shown part as a file of its own, the hidden one not.
+  await page.locator('#print-whole').click();
+  assert.equal(await page.locator('#print').isVisible(), false);
   const shownParts = await waitFor(() => harness.handed().at(-1), 'the files for Bambu Studio');
   assert.equal(shownParts.length, 8);
   assert.equal(shownParts.includes(path.join(path.dirname(shownParts[0]), 'lid.stl')), false);
@@ -529,6 +535,63 @@ try {
     /表示しているパーツ（8 個）を Bambu Studio に渡しました。隠している 1 個は渡していません。/,
   );
   ok('only the parts that are shown are handed to Bambu Studio');
+
+  // With a printer, the parts are divided into jobs that fit it, and go out one after another.
+  const printer = page.locator('#print .printer-box select');
+  const jobs = page.locator('#print-jobs > li');
+  const summary = (pattern) => waitForText('#print-summary', pattern);
+  await page.locator('#btn-bambu').click();
+  await printer.selectOption('a1');
+  await summary(/^印刷ジョブ 1 件・パーツ \d+ 個・渡したジョブ 0 \/ 1$/);
+  assert.match(await text('#print .printer-box .room'), /256 × 256 × 256 mm/);
+  assert.equal(
+    await jobs.first().locator('svg polygon').count(),
+    await jobs.first().locator('.job-text ul li').count(),
+  );
+  assert.doesNotMatch(await jobs.first().locator('.job-text ul').textContent(), /lid/, 'the hidden part is not on it');
+  await shot('06c-print-a1');
+  await printer.selectOption('custom');
+  await page.waitForSelector('#print .sizes input');
+  for (const [index, size] of [
+    [0, 110],
+    [1, 90],
+    [2, 90],
+  ]) {
+    // Without waiting for an answer in between: what was typed first must not be lost.
+    await page.locator('#print .sizes input').nth(index).fill(String(size));
+    await page.locator('#print .sizes input').nth(index).press('Tab');
+  }
+  await waitForText('#print .printer-box .room', /110 × 90 × 90 mm/);
+  await summary(/^印刷ジョブ [2-9] 件/);
+  const count = await jobs.count();
+  const handedBefore = harness.handed().length;
+  assert.equal(await page.locator('#print-jobs > li.next').getAttribute('data-job'), '1');
+  await jobs.nth(0).locator('.job-open').click();
+  await summary(new RegExp(`渡したジョブ 1 / ${count}$`));
+  assert.equal(path.basename(harness.handed().at(-1)[0]), 'enclosure-1.3mf');
+  assert.equal(harness.handed().length, handedBefore + 1);
+  assert.equal(await page.locator('#print-jobs > li.next').getAttribute('data-job'), '2');
+  assert.match(await jobs.nth(0).locator('.job-state').textContent(), /^渡しました/);
+  await shot('06d-print-jobs');
+  ok('the parts are divided into print jobs that fit the printer and go out one by one');
+
+  // The list is still there after the page was loaded again, and says when the screen shows something else.
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#print').isVisible(), false);
+  const loaded = await api(() => window.__sukashi.camera());
+  await page.locator('#parts li[data-name="pcb"] input').uncheck();
+  await page.locator('#btn-bambu').click();
+  await summary(new RegExp(`渡したジョブ 1 / ${count}$`));
+  assert.equal(await page.locator('#print-stale').isVisible(), true);
+  await shot('06e-print-stale');
+  await page.keyboard.press('h'); // the viewer's keys wait while the list is open
+  await page.locator('#print-remake').click();
+  await summary(/渡したジョブ 0 \/ \d+$/);
+  assert.doesNotMatch(await text('#print-jobs'), /pcb/);
+  await page.locator('#print-clear').click();
+  await page.locator('#parts li[data-name="pcb"] input').check();
+  assert.deepEqual(await api(() => window.__sukashi.camera()), loaded);
+  ok('a list under way is kept until it is made again or deleted');
 
   // Edit the file: same page, same camera, same hidden parts, same pinned centre, same marks.
   const pinSpot = await api(() => window.__sukashi.findPickPoint('pcb'));
@@ -662,6 +725,7 @@ try {
   assert.equal(await text('#btn-bambu'), 'Bambu Studio で開く');
   const handovers = harness.handed().length;
   await page.locator('#btn-bambu').click();
+  await page.locator('#print-whole').click();
   const handed = await waitFor(
     () => (harness.handed().length > handovers ? harness.handed().at(-1) : null),
     'the file for Bambu Studio',
@@ -675,14 +739,19 @@ try {
   await waitForText('#modes', /^Bambu Studio に渡しました/);
   assert.equal(await page.locator('#btn-bambu').isDisabled(), false);
   await shot('11b-bambu-studio');
-  // With nothing on screen there is nothing to hand over, and the page says so itself.
+  // With nothing on screen and no list there is nothing to hand over, and the page says so.
+  await page.locator('#btn-bambu').click();
+  await waitForText('#print-summary', /^印刷ジョブ 1 件/);
+  await page.locator('#print-clear').click();
   await page.locator('#parts li[data-name="second"] input').uncheck();
   await page.locator('#btn-bambu').click();
-  await waitForText('#modes', /表示しているパーツが無い/);
+  await waitForText('#print-summary', /表示しているパーツがない/);
+  assert.equal(await page.locator('#print-whole').isDisabled(), true);
+  await page.keyboard.press('Escape');
   assert.equal(harness.handed().length, handovers + 1);
   assert.equal(await page.locator('#btn-bambu').isDisabled(), false);
   await page.locator('#parts li[data-name="second"] input').check();
-  ok('the model is handed to Bambu Studio with one click');
+  ok('a model that is one piece is handed to Bambu Studio too');
 
   // Other pages must not be able to drive the preview.
   const refused = await page.request.post(`${BASE}/api/open`, { data: { path: '/' } });

@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import * as vscode from 'vscode';
 
-import type { Snapshot } from '../../src/shared/protocol';
+import type { PrintList, Snapshot } from '../../src/shared/protocol';
 
 /** What activate() returns (src/host/controller.ts). Declared here so the test bundle does not pull the extension in. */
 interface Sukashi {
@@ -30,6 +30,7 @@ interface Sukashi {
     fromPage(message: unknown): Promise<void>;
   } | null;
   previewFloating(): boolean;
+  printList(): Promise<PrintList | null>;
 }
 
 interface Program {
@@ -324,9 +325,26 @@ describe('Sukashi in VS Code', () => {
       );
       assert.deepEqual((await readdir(folder)).sort(), ['lid.stl', 'pcb.stl']);
 
+      // A print job is one 3MF file with everything in its place. The printer is the user's setting.
+      const print = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('sukashi.print');
+      const only = state()?.model?.parts.map((part) => part.name) ?? [];
+      const chosen = { printer: 'a1', size: { width: 220, depth: 220, height: 250 }, layFlat: true, split: true };
+      await sukashi.fromPage({ type: 'setPrint', settings: chosen, only });
+      assert.equal(print().get('printer'), 'a1');
+      const made = await sukashi.printList();
+      assert.ok(made && made.jobs.length > 0);
+      await sukashi.fromPage({ type: 'sendJob', job: made.jobs[0].id });
+      assert.equal(started.length, 3);
+      assert.deepEqual(started[2].files, [path.join(folder, 'enclosure-1.3mf')]);
+      assert.equal((await readFile(started[2].files[0])).subarray(0, 2).toString(), 'PK');
+      assert.ok((await sukashi.printList())?.jobs[0].sentAt);
+      await sukashi.fromPage({ type: 'clearPrint' });
+      assert.equal(await sukashi.printList(), null);
+      await print().update('printer', undefined, vscode.ConfigurationTarget.Global);
+
       installed = false;
       await sukashi.fromPage({ type: 'openInBambuStudio' });
-      assert.equal(started.length, 2, 'nothing is started when Bambu Studio is not found');
+      assert.equal(started.length, 3, 'nothing is started when Bambu Studio is not found');
     } finally {
       sukashi.bambuStudio = original;
     }

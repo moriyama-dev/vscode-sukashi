@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 - 2027-01-01
+
+- **Print jobs that fit your printer.** Choose your 3D printer (the Bambu Lab printers are in the list; any other one is entered by its size), and **Open in Bambu Studio** divides the parts that are shown into jobs of one plate each. Parts are laid on a flat side, shapes that do not touch are placed one by one, and what is too large for the printer is listed with its size.
+- The jobs are kept with their shapes, so that the next one can be opened hours later or after the editor was closed. Each job says whether it was handed over, and when.
+- A job arrives in Bambu Studio as one 3MF file with everything in its place and every part as an object with its name: nothing has to be split, turned or arranged there any more. **Hand over without dividing** does what the button did in 0.3.0.
+- New settings: `sukashi.print.printer`, `sukashi.print.size`, `sukashi.print.layFlat` and `sukashi.print.split`.
+
 ## 0.3.0 - 2026-12-31
 
 - **Open in Bambu Studio** now hands over the parts that are shown, not the whole model: hide what you do not want to print, and the rest goes. Every part goes as an STL file of its own, named after the part, so that Bambu Studio gets separate objects that can be laid down one by one. Before, all parts arrived as one object in one 3MF file. **Save 3MF** is as it was.

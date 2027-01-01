@@ -6,7 +6,7 @@
 // messages from the page arrive as POSTs. Everything behind that is the real
 // thing: the same session, the same bridge, the same page and script.
 
-import { copyFile, mkdir, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -18,8 +18,10 @@ import { openIdStore } from '../../src/core/ids';
 import { handleApiRequest } from '../../src/core/local-api';
 import { openMarkStore } from '../../src/core/marks';
 import { openTimeStore } from '../../src/core/times';
+import { openPrintLists } from '../../src/core/print-list';
 import { renderPage, viewerStrings } from '../../src/core/page';
 import { Session } from '../../src/core/session';
+import { parsePrintSettings } from '../../src/shared/printers';
 import { DEFAULT_UI, type HostMessage, type SavedView, type UiPrefs } from '../../src/shared/protocol';
 
 export interface HarnessOptions {
@@ -123,6 +125,8 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
   const saved: string[] = [];
   const handed: string[][] = [];
   const moves: string[] = [];
+  const prints = openPrintLists(path.join(options.stateDir, 'print-lists'));
+  let printSettings = parsePrintSettings(null);
   const bridges = new Map<string, Bridge>();
 
   const connect = (res: http.ServerResponse): Bridge =>
@@ -157,6 +161,20 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
           handed.push(targets);
           return targets;
         },
+        openPlate: async (model, name, data) => {
+          const folder = path.join(options.saveDir, `plates-${model}`);
+          await mkdir(folder, { recursive: true });
+          const target = path.join(folder, `${name}.3mf`);
+          await writeFile(target, data);
+          handed.push([target]);
+          return target;
+        },
+        prints,
+        printSettings: () => printSettings,
+        savePrintSettings: (settings) => {
+          printSettings = settings;
+          return Promise.resolve();
+        },
         loadView: (modelPath) => views.get(modelPath) ?? null,
         saveView: (modelPath, view) => void views.set(modelPath, view),
         saveUi: (prefs) => {
@@ -187,6 +205,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
               strings: viewerStrings((english) => bundle?.[english] ?? english),
               ui,
               fixed: url.searchParams.get('fixed') === '1',
+              print: printSettings,
             },
             lang,
             before: SHIM,

@@ -13,5 +13,14 @@
   "config.bambuStudioPath": "Path to Bambu Studio, for the button \"Open in Bambu Studio\" in the preview, for example `/usr/bin/bambu-studio`. Leave empty to let Sukashi look for it where Bambu Studio is normally installed.",
   "config.localApi.enabled": "Answer tools on this computer (an AI coding agent, a script) over HTTP on `127.0.0.1`: whether the last save built, which part or face an ID stands for, and requests to show a file. Nothing outside this computer can reach it. In several editor windows, the first one answers.",
   "config.localApi.port": "The port the local API listens on.",
-  "capabilities.virtualWorkspaces": "Sukashi runs OpenSCAD on files on disk, so it needs a folder on a real file system."
+  "capabilities.virtualWorkspaces": "Sukashi runs OpenSCAD on files on disk, so it needs a folder on a real file system.",
+  "config.print.printer": "Your 3D printer. **Open in Bambu Studio** divides the parts into print jobs that fit it.",
+  "config.print.printer.none": "Not chosen",
+  "config.print.printer.custom": "Another printer (its size is in the setting below)",
+  "config.print.size": "The size of the printer in mm, used when `sukashi.print.printer` is `custom`.",
+  "config.print.size.width": "Width (X)",
+  "config.print.size.depth": "Depth (Y)",
+  "config.print.size.height": "Height (Z)",
+  "config.print.layFlat": "Turn every part of a print job so that it lies on a flat side and needs little support.",
+  "config.print.split": "When a part is made of shapes that do not touch, give each one a place of its own in a print job. Lettering stays together."
 }

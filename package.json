@@ -2,7 +2,7 @@
   "name": "vscode-sukashi",
   "displayName": "Sukashi: OpenSCAD Part Viewer",
   "description": "%description%",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "moriyama-dev",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -169,6 +169,98 @@
           "default": "",
           "scope": "machine",
           "markdownDescription": "%config.bambuStudioPath%"
+        },
+        "sukashi.print.printer": {
+          "type": "string",
+          "default": "",
+          "enum": [
+            "",
+            "a1",
+            "a1-mini",
+            "a2l",
+            "p1p",
+            "p1s",
+            "p2s",
+            "p3c",
+            "x1",
+            "x1-carbon",
+            "x1e",
+            "x2d",
+            "h2s",
+            "h2d",
+            "h2d-pro",
+            "h2c",
+            "h3c",
+            "custom"
+          ],
+          "enumItemLabels": [
+            "%config.print.printer.none%",
+            "Bambu Lab A1",
+            "Bambu Lab A1 mini",
+            "Bambu Lab A2L",
+            "Bambu Lab P1P",
+            "Bambu Lab P1S",
+            "Bambu Lab P2S",
+            "Bambu Lab P3C",
+            "Bambu Lab X1",
+            "Bambu Lab X1 Carbon",
+            "Bambu Lab X1E",
+            "Bambu Lab X2D",
+            "Bambu Lab H2S",
+            "Bambu Lab H2D",
+            "Bambu Lab H2D Pro",
+            "Bambu Lab H2C",
+            "Bambu Lab H3C",
+            "%config.print.printer.custom%"
+          ],
+          "scope": "application",
+          "markdownDescription": "%config.print.printer%"
+        },
+        "sukashi.print.size": {
+          "type": "object",
+          "default": {
+            "width": 220,
+            "depth": 220,
+            "height": 250
+          },
+          "additionalProperties": false,
+          "properties": {
+            "width": {
+              "type": "number",
+              "default": 220,
+              "minimum": 20,
+              "maximum": 3000,
+              "description": "%config.print.size.width%"
+            },
+            "depth": {
+              "type": "number",
+              "default": 220,
+              "minimum": 20,
+              "maximum": 3000,
+              "description": "%config.print.size.depth%"
+            },
+            "height": {
+              "type": "number",
+              "default": 250,
+              "minimum": 20,
+              "maximum": 3000,
+              "description": "%config.print.size.height%"
+            }
+          },
+          "scope": "application",
+          "markdownDescription": "%config.print.size%"
+        },
+        "sukashi.print.layFlat": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "%config.print.layFlat%"
+        },
+        "sukashi.print.split": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "%config.print.split%"
         },
         "sukashi.localApi.enabled": {
           "type": "boolean",

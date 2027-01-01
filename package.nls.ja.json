@@ -13,5 +13,14 @@
   "config.bambuStudioPath": "プレビューの「Bambu Studio で開く」ボタンが使う Bambu Studio のパス（例：`/usr/bin/bambu-studio`）。空のままなら、Bambu Studio が通常インストールされる場所を Sukashi が探します。",
   "config.localApi.enabled": "このパソコンの中のツール（AI のコーディングエージェントやスクリプト）に、`127.0.0.1` の HTTP で応答します。最後の保存がビルドできたか、ID がどのパーツ・どの面を指すかを答え、ファイルを表示する依頼を受けます。このパソコンの外からは届きません。エディターのウィンドウが複数あるときは、最初のウィンドウが応答します。",
   "config.localApi.port": "ローカル API が待ち受けるポート。",
-  "capabilities.virtualWorkspaces": "Sukashi は、ディスク上のファイルに対して OpenSCAD を動かすので、実際のファイルシステム上のフォルダーが必要です。"
+  "capabilities.virtualWorkspaces": "Sukashi は、ディスク上のファイルに対して OpenSCAD を動かすので、実際のファイルシステム上のフォルダーが必要です。",
+  "config.print.printer": "使っている 3D プリンター。「Bambu Studio で開く」が、このプリンターに入る分ずつの印刷ジョブに分けます。",
+  "config.print.printer.none": "未設定",
+  "config.print.printer.custom": "ほかのプリンター（大きさは下の設定で指定）",
+  "config.print.size": "プリンターの印刷できる大きさ（mm）。`sukashi.print.printer` が `custom` のときに使います。",
+  "config.print.size.width": "幅（X）",
+  "config.print.size.depth": "奥行き（Y）",
+  "config.print.size.height": "高さ（Z）",
+  "config.print.layFlat": "印刷ジョブのパーツを、平らな面が下になり、サポートが少なくて済む向きに回します。",
+  "config.print.split": "離れた形が 1 つのパーツに入っているとき、印刷ジョブでは別々に置きます。文字のパーツは分けません。"
 }

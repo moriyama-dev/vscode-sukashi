@@ -57,6 +57,27 @@ export function parseStl(data: Uint8Array): Float32Array {
   return positions;
 }
 
+/**
+ * Gives corners at the same place the same number: one number per corner, and how many there are.
+ * The engine writes shared corners with identical bits, so the bits are the key (-0 counts as 0).
+ */
+export function weld(positions: Float32Array): { vertex: Int32Array; total: number } {
+  const corners = Math.floor(positions.length / 9) * 3;
+  const bits = new Uint32Array(new Float32Array(positions.map((value) => (value === 0 ? 0 : value))).buffer);
+  const vertexOf = new Map<string, number>();
+  const vertex = new Int32Array(corners);
+  for (let i = 0; i < corners; i++) {
+    const key = `${bits[i * 3]},${bits[i * 3 + 1]},${bits[i * 3 + 2]}`;
+    let id = vertexOf.get(key);
+    if (id === undefined) {
+      id = vertexOf.size;
+      vertexOf.set(key, id);
+    }
+    vertex[i] = id;
+  }
+  return { vertex, total: vertexOf.size };
+}
+
 export function buildTopology(positions: Float32Array): Topology {
   const count = Math.floor(positions.length / 9);
   const normals = new Float32Array(count * 3);
@@ -81,23 +102,9 @@ export function buildTopology(positions: Float32Array): Topology {
     }
   }
 
-  // Corners at the same place get the same number. The engine writes shared
-  // corners with identical bits, so the bits are the key (-0 counts as 0).
-  const bits = new Uint32Array(new Float32Array(positions.map((value) => (value === 0 ? 0 : value))).buffer);
-  const vertexOf = new Map<string, number>();
-  const vertex = new Int32Array(count * 3);
-  for (let i = 0; i < count * 3; i++) {
-    const key = `${bits[i * 3]},${bits[i * 3 + 1]},${bits[i * 3 + 2]}`;
-    let id = vertexOf.get(key);
-    if (id === undefined) {
-      id = vertexOf.size;
-      vertexOf.set(key, id);
-    }
-    vertex[i] = id;
-  }
+  const { vertex, total } = weld(positions);
 
   // Two triangles are neighbours when they share an edge.
-  const total = vertexOf.size;
   const neighbors = new Int32Array(count * 3).fill(-1);
   const open = new Map<number, number>(); // edge -> triangle * 3 + side, waiting for its other triangle
   for (let t = 0; t < count; t++) {

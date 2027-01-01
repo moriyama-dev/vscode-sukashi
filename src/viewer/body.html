@@ -137,8 +137,42 @@
       <input type="checkbox" id="show-mouse" />
       <span><b data-l="hints.mouse"></b><small data-l="hints.mouse.help"></small></span>
     </label>
+    <h3 data-l="print.printer"></h3>
+    <div class="printer-box"></div>
     <p class="setting-foot" data-l="settings.foot"></p>
     <button id="settings-close" data-l="close"></button>
+  </div>
+</div>
+
+<div id="print" class="overlay" hidden>
+  <div class="help-card print-card" role="dialog" aria-modal="true" aria-labelledby="print-title">
+    <h2 id="print-title" data-l="print.title"></h2>
+    <div class="printer-box"></div>
+    <div id="print-options">
+      <label data-l-title="print.flat.title"
+        ><input type="checkbox" id="print-flat" /><span data-l="print.flat"></span
+      ></label>
+      <label data-l-title="print.split.title"
+        ><input type="checkbox" id="print-split" /><span data-l="print.split"></span
+      ></label>
+    </div>
+    <p id="print-error" role="alert" hidden></p>
+    <p id="print-stale" hidden>
+      <span data-l="print.stale"></span> <button id="print-remake" data-l="print.remake"></button>
+    </p>
+    <p id="print-summary" role="status"></p>
+    <ol id="print-jobs"></ol>
+    <div id="print-toobig" hidden>
+      <b data-l="print.toobig"></b>
+      <ul></ul>
+      <small data-l="print.toobig.help"></small>
+    </div>
+    <div class="print-foot">
+      <button id="print-close" data-l="close"></button>
+      <span class="spacer"></span>
+      <button id="print-clear" data-l="print.clear" data-l-title="print.clear.title"></button>
+      <button id="print-whole" data-l="print.whole" data-l-title="print.whole.title"></button>
+    </div>
   </div>
 </div>
 
@@ -183,6 +217,10 @@
       <tr>
         <td data-l="path.copy"></td>
         <td data-l="help.path"></td>
+      </tr>
+      <tr>
+        <td data-l="open.bambu"></td>
+        <td data-l="help.bambu"></td>
       </tr>
       <tr>
         <td data-l="settings"></td>
