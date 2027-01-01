@@ -14,6 +14,7 @@ import { type Engine, resolveEngine } from '../core/engine';
 import { type IdStore, openIdStore } from '../core/ids';
 import { IDLE, isSukashiListening, type LocalApi, startLocalApi } from '../core/local-api';
 import { type MarkStore, openMarkStore } from '../core/marks';
+import { openTimeStore, type TimeStore } from '../core/times';
 import { renderPage, viewerStrings } from '../core/page';
 import { parseProblems, type Problem } from '../core/problems';
 import { Session } from '../core/session';
@@ -115,7 +116,7 @@ export class Controller implements vscode.Disposable {
   private readonly viewers = new Set<Screen>();
   private lastActive: Screen | null = null;
   private engine: Promise<Engine> | null = null;
-  private stores: Promise<{ ids: IdStore; marks: MarkStore }> | null = null;
+  private stores: Promise<{ ids: IdStore; marks: MarkStore; times: TimeStore }> | null = null;
   /** What each session has to say in the Problems list, by file. */
   private readonly problemsBy = new Map<Session, Map<string, vscode.Diagnostic[]>>();
   private api: LocalApi | null = null;
@@ -283,10 +284,22 @@ export class Controller implements vscode.Disposable {
     const engine = await this.ensureEngine();
     this.stores ??= (async () => {
       const stateDir = defaultStateDir();
-      return { ids: await openIdStore(stateDir, this.log), marks: openMarkStore(stateDir, this.log) };
+      return {
+        ids: await openIdStore(stateDir, this.log),
+        marks: openMarkStore(stateDir, this.log),
+        times: openTimeStore(stateDir, this.log),
+      };
     })();
-    const { ids, marks } = await this.stores;
-    const session = await Session.create({ engine, ids, marks, source: new WorkspaceSource(), follow, log: this.log });
+    const { ids, marks, times } = await this.stores;
+    const session = await Session.create({
+      engine,
+      ids,
+      marks,
+      times,
+      source: new WorkspaceSource(),
+      follow,
+      log: this.log,
+    });
     if (this.disposed) {
       await session.dispose();
       throw new Error('The extension was stopped.');

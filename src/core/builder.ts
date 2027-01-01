@@ -153,7 +153,12 @@ export async function buildModel(
   engine: Engine,
   file: string,
   meshDir: string,
-  options: { signal?: AbortSignal; seq?: number | string } = {},
+  options: {
+    signal?: AbortSignal;
+    seq?: number | string;
+    /** Called when the parts are known and each time one is finished. */
+    onProgress?: (done: number, total: number) => void;
+  } = {},
 ): Promise<BuildResult> {
   const started = Date.now();
   const workDir = path.join(meshDir, `build-${options.seq ?? 0}`);
@@ -177,15 +182,23 @@ export async function buildModel(
     const wanted: { name: string; color: string; only: string | null; stray?: boolean }[] = named.length
       ? named.map((part) => ({ ...part, only: part.name }))
       : [{ name: path.basename(file, path.extname(file)), color: '', only: null }];
+    const total = wanted.length;
+    let done = 0;
+    options.onProgress?.(done, total);
     // Geometry outside part() ends up in every part. Find it so the viewer can say so.
     if (named.length) {
       wanted.push({ name: '', color: '', only: NO_NAME, stray: true });
     }
 
     const concurrency = Math.max(1, Math.min(os.availableParallelism() - 1, 6));
-    const rendered = await pool(wanted, concurrency, (part, index) =>
-      renderStl(engine, file, workDir, index, part.only, options.signal),
-    );
+    const rendered = await pool(wanted, concurrency, async (part, index) => {
+      const result = await renderStl(engine, file, workDir, index, part.only, options.signal);
+      if (!part.stray) {
+        done += 1;
+        options.onProgress?.(done, total);
+      }
+      return result;
+    });
 
     const parts: BuiltPart[] = [];
     const notes: Note[] = [];

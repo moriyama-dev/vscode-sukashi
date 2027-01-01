@@ -342,8 +342,78 @@ input:focus-visible {
     transform: rotate(360deg);
   }
 }
+
+/* In the middle of the model's area while a model is calculated. The mouse goes through it. */
+#busy {
+  position: fixed;
+  z-index: 3;
+  left: 50%;
+  top: calc((100% + var(--top) - var(--bottom)) / 2);
+  transform: translate(-50%, -50%);
+  width: min(280px, calc(100vw - 24px));
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.busy-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 1.25em;
+  font-weight: 600;
+}
+.spinner {
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+#busy-bar {
+  height: 6px;
+  margin: 12px 0 8px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+#busy-bar > div {
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+/* Nothing is known yet: a piece that runs to and fro says only that work goes on. */
+#busy-bar.unknown > div {
+  width: 30%;
+  transition: none;
+  animation: to-and-fro 1.4s ease-in-out infinite alternate;
+}
+@keyframes to-and-fro {
+  to {
+    transform: translateX(234%);
+  }
+}
+#busy-parts,
+#busy-left {
+  min-height: 1.4em;
+}
+#busy-parts {
+  color: var(--muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  #status.busy::before {
+  #status.busy::before,
+  .spinner,
+  #busy-bar.unknown > div {
     animation: none;
   }
 }

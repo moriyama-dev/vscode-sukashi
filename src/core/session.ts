@@ -7,13 +7,22 @@ import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { type MarkInfo, markId, type ModelInfo, type Note, type Snapshot, type Vec3 } from '../shared/protocol';
+import {
+  type MarkInfo,
+  markId,
+  type ModelInfo,
+  type Note,
+  type Progress,
+  type Snapshot,
+  type Vec3,
+} from '../shared/protocol';
 import { buildModel, type BuildResult, exportWhole } from './builder';
 import type { Engine } from './engine';
 import { buildTopology, describeFace, faceAt, nearestTriangle, parseStl, type Topology, triangleNormal } from './faces';
 import type { IdStore } from './ids';
 import type { MarkStore } from './marks';
 import type { Log } from './state-file';
+import type { TimeStore } from './times';
 
 export interface ScadFile {
   path: string;
@@ -38,6 +47,8 @@ export interface SessionOptions {
   engine: Engine;
   ids: IdStore;
   marks: MarkStore;
+  /** How long builds took. Without it, the time left is only guessed from the finished parts. */
+  times?: TimeStore;
   source: FileSource;
   follow: boolean;
   log?: Log;
@@ -59,6 +70,7 @@ export class Session {
   readonly engine: Engine;
   private readonly ids: IdStore;
   private readonly markStore: MarkStore;
+  private readonly times: TimeStore | undefined;
   private readonly source: FileSource;
   private readonly log: Log;
 
@@ -67,6 +79,7 @@ export class Session {
   private pinned: string | null = null;
   private follow: boolean;
   private status: Snapshot['status'] = 'idle';
+  private running: (Omit<Progress, 'elapsed'> & { since: number }) | null = null;
   private error: string | null = null;
   private messages: string[] = [];
   private notes: Note[] = [];
@@ -88,6 +101,7 @@ export class Session {
   private unfinished = false;
   private idle: Promise<void> = Promise.resolve();
   private readonly listeners = new Set<(snapshot: Snapshot) => void>();
+  private readonly progressListeners = new Set<(progress: Progress) => void>();
 
   private constructor(
     options: SessionOptions,
@@ -96,6 +110,7 @@ export class Session {
     this.engine = options.engine;
     this.ids = options.ids;
     this.markStore = options.marks;
+    this.times = options.times;
     this.source = options.source;
     this.follow = options.follow;
     this.log = options.log ?? (() => {});
@@ -119,6 +134,7 @@ export class Session {
       follow: this.pinned ? false : this.follow,
       pinned: Boolean(this.pinned),
       status: this.status,
+      progress: this.status === 'building' ? this.progress() : null,
       error: this.error,
       messages: this.messages,
       notes: this.notes,
@@ -134,6 +150,20 @@ export class Session {
   onDidChange(listener: (snapshot: Snapshot) => void): { dispose(): void } {
     this.listeners.add(listener);
     return { dispose: () => this.listeners.delete(listener) };
+  }
+
+  /** Hears how far a build has come. Changes of the state itself are told by onDidChange. */
+  onProgress(listener: (progress: Progress) => void): { dispose(): void } {
+    this.progressListeners.add(listener);
+    return { dispose: () => this.progressListeners.delete(listener) };
+  }
+
+  private progress(): Progress | null {
+    if (!this.running) {
+      return null;
+    }
+    const { since, ...rest } = this.running;
+    return { ...rest, elapsed: Date.now() - since };
   }
 
   /** Resolves when nothing is being built and no change is waiting. */
@@ -256,9 +286,11 @@ export class Session {
     this.source.dispose();
     this.abort?.abort();
     this.listeners.clear();
+    this.progressListeners.clear();
     await this.idle.catch(() => undefined);
     await this.ids.flush();
     await this.markStore.flush();
+    await this.times?.flush();
     await rm(this.meshDir, { recursive: true, force: true });
   }
 
@@ -349,11 +381,30 @@ export class Session {
       return;
     }
     this.unfinished = true;
+    const expected = (await this.times?.get(file)) ?? null;
+    if (this.closed || abort.signal.aborted) {
+      return;
+    }
+    const running = { done: 0, total: 0, at: 0, expected, since: Date.now() };
+    this.running = running;
     this.status = 'building';
     this.broadcast();
     let result: BuildResult;
     try {
-      result = await buildModel(this.engine, file, this.meshDir, { signal: abort.signal, seq: this.seq });
+      result = await buildModel(this.engine, file, this.meshDir, {
+        signal: abort.signal,
+        seq: this.seq,
+        onProgress: (done, total) => {
+          if (this.closed || abort.signal.aborted || this.running !== running) {
+            return;
+          }
+          Object.assign(running, { done, total, at: Date.now() - running.since });
+          const progress = this.progress();
+          for (const listener of progress ? this.progressListeners : []) {
+            listener(progress as Progress);
+          }
+        },
+      });
     } catch (err) {
       if (this.closed || abort.signal.aborted) {
         return; // interrupted: the step that interrupted it builds again
@@ -364,6 +415,7 @@ export class Session {
       return;
     }
     this.unfinished = false;
+    this.running = null;
     this.lastMs = result.ms;
     this.messages = result.messages;
     this.updatedAt = new Date().toISOString();
@@ -371,6 +423,7 @@ export class Session {
     if (result.ok) {
       this.status = 'ok';
       this.error = null;
+      void this.times?.set(file, result.ms).catch(() => undefined);
       this.notes = result.notes;
       this.stray = result.stray;
       const ids = await this.ids.assign(

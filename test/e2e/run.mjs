@@ -120,7 +120,35 @@ const rawStatus = (route, headers) =>
 
 try {
   await page.goto(`${BASE}/?lang=ja`);
+  // While the first model is calculated, a card in the middle says so, and how far it is.
+  // It is read in one go, because it is gone as soon as the model is there.
+  const reading = await page.waitForFunction(
+    () => {
+      const show = (selector) => document.querySelector(selector);
+      if (show('#busy').hidden || !show('#busy-parts').textContent) {
+        return null;
+      }
+      const card = show('#busy').getBoundingClientRect();
+      const top = show('#topbar').getBoundingClientRect().bottom;
+      const bottom = show('#bottombar').getBoundingClientRect().top;
+      return {
+        words: ['#busy-title', '#busy-parts', '#busy-left'].map((selector) => show(selector).textContent),
+        x: card.x + card.width / 2 - window.innerWidth / 2,
+        y: card.y + card.height / 2 - (top + bottom) / 2,
+      };
+    },
+    null,
+    { timeout: 30000, polling: 20 },
+  );
+  await shot('00-calculating');
+  const { words, x, y } = await reading.jsonValue();
+  assert.equal(words[0], '計算中…');
+  assert.match(words[1], /^パーツ 9 個のうち \d 個が完了$/);
+  assert.match(words[2], /秒経過|残り 約|もうすぐ/);
+  assert.ok(Math.abs(x) < 2 && Math.abs(y) < 2, `in the middle of the model's area (${x}, ${y})`);
   let version = await waitForVersion(0);
+  assert.equal(await page.locator('#busy').isVisible(), false);
+  ok('a card in the middle shows how far the calculation is, and goes away');
   const names = (await api(() => window.__sukashi.parts())).map((part) => part.name);
   assert.deepEqual(names, [
     'case',
@@ -602,6 +630,33 @@ try {
   assert.equal(stlBytes.readUInt32LE(80), 12, 'a box is twelve triangles');
   await page.keyboard.press('Escape');
   ok('the whole model is saved as 3MF and a selected part as STL');
+
+  // A model that was calculated before: the card counts down the time that is left.
+  const broken = await readFile(model, 'utf8');
+  await copyFile(example, model);
+  await waitFor(() => state().file === 'enclosure.scad' && state().status === 'ok', 'the mended model');
+  await harness.session.settled();
+  const recount = harness.session.show(path.join(work, 'enclosure.scad'));
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('#busy').hidden &&
+      /^(残り 約 \d+ 秒|もうすぐ終わります…)$/.test(document.querySelector('#busy-left').textContent) &&
+      Number(document.querySelector('#busy-bar').getAttribute('aria-valuenow')) > 0,
+    null,
+    { polling: 20 },
+  );
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('11a-time-left');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await recount;
+  await writeFile(model, broken);
+  await waitFor(() => state().status === 'error', 'the broken model again');
+  await harness.session.settled();
+  await harness.session.show(path.join(work, 'second.scad'));
+  await waitForText('#file-name', /^second\.scad$/);
+  await page.waitForSelector('#parts li[data-name="second"]');
+  version = await api(() => window.__sukashi.modelVersion);
+  ok('the time left is known from the last time');
 
   // The button for Bambu Studio: the page asks, and says so when the model was handed over.
   assert.equal(await text('#btn-bambu'), 'Bambu Studio で開く');

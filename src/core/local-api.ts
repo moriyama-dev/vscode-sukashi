@@ -42,6 +42,7 @@ export const IDLE: Snapshot = {
   follow: true,
   pinned: false,
   status: 'idle',
+  progress: null,
   error: null,
   messages: [],
   notes: [],

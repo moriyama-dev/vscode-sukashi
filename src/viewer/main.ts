@@ -16,11 +16,13 @@ import {
   type MarkInfo,
   type ModelInfo,
   type PartInfo,
+  type Progress,
   type SavedView,
   type Snapshot,
   type UiPrefs,
   type ViewerMessage,
 } from '../shared/protocol';
+import { estimate } from '../shared/progress';
 import type { StringKey } from '../shared/strings';
 
 declare function acquireVsCodeApi(): {
@@ -1538,6 +1540,62 @@ function showError(text: string): void {
   $('#error').hidden = false;
 }
 
+// ---- while a model is calculated ------------------------------------------------
+
+// A quick build is over before anybody could read this, so it waits a moment.
+const BUSY_AFTER = 300;
+let busy: { progress: Progress | null; since: number; path: string; seen: number; shownAt: number } | null = null;
+let busyTimer: number | undefined;
+
+/** `progress` is null while OpenSCAD itself is still starting. */
+function showBusy(progress: Progress | null, path: string): void {
+  const now = performance.now();
+  const since = now - (progress?.elapsed ?? 0);
+  // A build that began later than the one on the card is a new one: its bar starts from the left.
+  const fresh = !busy || busy.path !== path || since > busy.since + 200;
+  busy = { progress, since, path, seen: fresh ? 0 : (busy?.seen ?? 0), shownAt: busy?.shownAt ?? now };
+  renderBusy();
+  busyTimer ??= window.setInterval(renderBusy, 200);
+}
+
+function hideBusy(): void {
+  busy = null;
+  window.clearInterval(busyTimer);
+  busyTimer = undefined;
+  $('#busy').hidden = true;
+}
+
+function renderBusy(): void {
+  if (!busy) {
+    return;
+  }
+  const now = performance.now();
+  $('#busy').hidden = now - busy.shownAt < BUSY_AFTER;
+  const { progress } = busy;
+  const elapsed = now - busy.since;
+  const { fraction, left, late } = progress ? estimate(progress, elapsed) : { fraction: null, left: null, late: false };
+  $('#busy-title').textContent = progress ? t('status.building') : t('busy.starting');
+  const bar = $('#busy-bar');
+  bar.classList.toggle('unknown', fraction === null);
+  if (fraction === null) {
+    bar.removeAttribute('aria-valuenow');
+    $('#busy-bar > div').style.width = '';
+  } else {
+    busy.seen = Math.max(busy.seen, fraction); // it never runs backwards
+    bar.setAttribute('aria-valuenow', String(Math.round(busy.seen * 100)));
+    $('#busy-bar > div').style.width = `${busy.seen * 100}%`;
+  }
+  $('#busy-parts').textContent = progress && progress.total > 1 ? t('busy.parts', progress.done, progress.total) : '';
+  $('#busy-left').textContent =
+    late || (left !== null && left < 1000)
+      ? t('busy.soon')
+      : left === null
+        ? t('busy.elapsed', Math.floor(elapsed / 1000))
+        : left < 60000
+          ? t('busy.seconds', Math.ceil(left / 1000))
+          : t('busy.minutes', Math.ceil(left / 60000));
+}
+
 // ---- state from the extension --------------------------------------------------
 
 let shownModelKey = '';
@@ -1572,6 +1630,11 @@ function applyState(state: Snapshot, savedView: SavedView | null): void {
     status.textContent = t('status.ok', time, seconds, state.model.parts.length, stays);
   } else {
     status.textContent = t('status.waiting');
+  }
+  if (state.status === 'building') {
+    showBusy(state.progress, shownPath);
+  } else {
+    hideBusy();
   }
 
   if (state.status === 'error') {
@@ -1630,6 +1693,11 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   switch (message.type) {
     case 'state':
       applyState(message.state, message.view);
+      break;
+    case 'progress':
+      if (busy) {
+        showBusy(message.progress, busy.path);
+      }
       break;
     case 'mesh': {
       const waiting = waitingMeshes.get(message.hash) ?? [];
@@ -1694,6 +1762,7 @@ darkQuery.addEventListener('change', () => {
 // The editor swaps the classes on <body> when the colour theme changes.
 new MutationObserver(applyTheme).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
+showBusy(null, ''); // until the extension has answered: OpenSCAD is being started
 resize();
 applyUi();
 renderPin();

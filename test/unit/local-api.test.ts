@@ -14,6 +14,7 @@ const SNAPSHOT: Snapshot = {
   follow: true,
   pinned: false,
   status: 'ok',
+  progress: null,
   error: null,
   messages: [],
   notes: [],

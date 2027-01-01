@@ -9,8 +9,9 @@ import { buildTopology, parseStl, triangleNormal } from '../../src/core/faces';
 import { FolderSource, isIgnored, scanScadFiles } from '../../src/core/folder-source';
 import { openIdStore } from '../../src/core/ids';
 import { openMarkStore } from '../../src/core/marks';
+import { openTimeStore } from '../../src/core/times';
 import { Session } from '../../src/core/session';
-import type { HostMessage, SavedView, Snapshot } from '../../src/shared/protocol';
+import type { HostMessage, Progress, SavedView, Snapshot } from '../../src/shared/protocol';
 import { engine, HELPER, tempDir, until } from './helpers';
 
 let dir = '';
@@ -45,6 +46,7 @@ before(async () => {
     engine: await engine(),
     ids: await openIdStore(stateDir),
     marks: openMarkStore(stateDir),
+    times: openTimeStore(stateDir),
     source: new FolderSource(dir),
     follow: true,
   });
@@ -145,7 +147,9 @@ test('a file that the model reads is not a model of its own: the model is built 
 });
 
 test('a broken file reports the error and keeps the last model that worked', async () => {
-  await session.show(file('box.scad'));
+  // Held, so that a late report of a file saved by the test before cannot switch the preview away.
+  await session.show(file('box.scad'), true);
+  await shown('box.scad', (now) => now.status === 'ok' && now.model?.parts.length === 2);
   await writeFile(file('box.scad'), 'cube([1, 2, 3);\n');
   const state = await shown('box.scad', (now) => now.status === 'error');
   assert.match(state.error ?? '', /line 1/);
@@ -155,6 +159,7 @@ test('a broken file reports the error and keeps the last model that worked', asy
     `${HELPER}\npart("base") cube([10, 10, 4]);\npart("lid") translate([0, 0, 4]) cube([10, 10, 2]);\n`,
   );
   await shown('box.scad', (now) => now.status === 'ok');
+  await session.unpin();
 });
 
 test('of two requests in a row, the last one wins', async () => {
@@ -231,6 +236,25 @@ test('a mark names a face, follows it through small changes, and is lost when th
     ['P2-1', 'P2-3'],
   );
   await session.removeMark('lid', 3);
+});
+
+test('a build says how far it is, and the next one how long the last one took', async () => {
+  const seen: Progress[] = [];
+  const watch = session.onProgress((progress) => seen.push(progress));
+  await session.show(file('box.scad'), true);
+  await session.show(file('box.scad'), true);
+  watch.dispose();
+  assert.deepEqual(
+    seen.slice(-3).map((progress) => [progress.done, progress.total]),
+    [
+      [0, 2],
+      [1, 2],
+      [2, 2],
+    ],
+  );
+  assert.ok((seen.at(-1)?.expected ?? 0) > 0);
+  assert.equal(session.snapshot().progress, null, 'nothing is running any more');
+  await session.unpin();
 });
 
 test('the whole model is written as one 3MF file', async () => {

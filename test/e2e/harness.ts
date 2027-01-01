@@ -17,6 +17,7 @@ import { FolderSource } from '../../src/core/folder-source';
 import { openIdStore } from '../../src/core/ids';
 import { handleApiRequest } from '../../src/core/local-api';
 import { openMarkStore } from '../../src/core/marks';
+import { openTimeStore } from '../../src/core/times';
 import { renderPage, viewerStrings } from '../../src/core/page';
 import { Session } from '../../src/core/session';
 import { DEFAULT_UI, type HostMessage, type SavedView, type UiPrefs } from '../../src/shared/protocol';
@@ -104,6 +105,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
     engine,
     ids: await openIdStore(options.stateDir),
     marks: openMarkStore(options.stateDir),
+    times: openTimeStore(options.stateDir),
     source: new FolderSource(options.root),
     follow: true,
   });

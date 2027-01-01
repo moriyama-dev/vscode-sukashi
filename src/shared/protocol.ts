@@ -57,6 +57,19 @@ export interface ModelInfo {
   parts: PartInfo[];
 }
 
+/** How far the build that is running has come. */
+export interface Progress {
+  /** Parts that are finished, and parts there are. Both 0 until the names of the parts are known. */
+  done: number;
+  total: number;
+  /** How long the build had been running when `done` last changed, in ms. */
+  at: number;
+  /** How long it has been running now, in ms. */
+  elapsed: number;
+  /** How long the last build of this model took, in ms, or null when it is not known. */
+  expected: number | null;
+}
+
 export interface Snapshot {
   version: number;
   /** Label of the file on screen, or null. */
@@ -69,6 +82,8 @@ export interface Snapshot {
   /** True while the preview is held on one file. */
   pinned: boolean;
   status: 'idle' | 'building' | 'ok' | 'error';
+  /** Only while building. */
+  progress: Progress | null;
   error: string | null;
   messages: string[];
   notes: Note[];
@@ -114,6 +129,8 @@ export type WindowPlace = 'newWindow' | 'mainWindow';
 
 export type HostMessage =
   | { type: 'state'; state: Snapshot; view: SavedView | null }
+  /** A part of the running build is finished. Lighter than a whole state. */
+  | { type: 'progress'; progress: Progress }
   | { type: 'mesh'; hash: string; data: Uint8Array | null }
   | { type: 'face'; part: string; hash: string; n: number; triangles: Uint32Array | null }
   | { type: 'copied'; text: string; ok: boolean }

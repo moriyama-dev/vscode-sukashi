@@ -100,7 +100,7 @@ function modelName(modelPath: string): string {
 }
 
 export class Bridge {
-  private readonly subscription: { dispose(): void };
+  private readonly subscriptions: { dispose(): void }[];
 
   constructor(
     private readonly session: Session,
@@ -110,11 +110,16 @@ export class Bridge {
     /** True for the viewer of one file: the page cannot switch to another file. */
     private readonly fixed = false,
   ) {
-    this.subscription = session.onDidChange((state) => this.sendState(state));
+    this.subscriptions = [
+      session.onDidChange((state) => this.sendState(state)),
+      session.onProgress((progress) => this.post({ type: 'progress', progress })),
+    ];
   }
 
   dispose(): void {
-    this.subscription.dispose();
+    for (const subscription of this.subscriptions) {
+      subscription.dispose();
+    }
   }
 
   /** Sends the page the state as it is now. */
