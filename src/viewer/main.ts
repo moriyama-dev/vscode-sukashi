@@ -1263,10 +1263,10 @@ function renderFooter(): void {
 }
 
 let hintTimer: number | undefined;
-function hint(text: string): void {
+function hint(text: string, ms = 2500): void {
   $('#modes').textContent = text;
   window.clearTimeout(hintTimer);
-  hintTimer = window.setTimeout(renderFooter, 2500);
+  hintTimer = window.setTimeout(renderFooter, ms);
 }
 
 // ---- toolbar and settings ----------------------------------------------------
@@ -1425,8 +1425,14 @@ $('#btn-window').addEventListener('click', () => {
 });
 
 $('#btn-bambu').addEventListener('click', () => {
+  // What is on screen is what goes: hidden parts stay behind.
+  const shown = order.filter((name) => !view.hidden.has(name));
+  if (!shown.length) {
+    hint(t('hint.bambu.none'));
+    return;
+  }
   $<HTMLButtonElement>('#btn-bambu').disabled = true; // until the extension answers
-  send({ type: 'openInBambuStudio' });
+  send({ type: 'openInBambuStudio', only: shown });
 });
 
 // ---- file picker -------------------------------------------------------------
@@ -1661,6 +1667,8 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       $<HTMLButtonElement>('#btn-bambu').disabled = false;
       if (message.error) {
         showError(t('error.bambu', message.error));
+      } else if (message.left) {
+        hint(t('hint.opened.some', message.sent ?? 0, message.left), 6000);
       } else {
         hint(t('hint.opened'));
       }

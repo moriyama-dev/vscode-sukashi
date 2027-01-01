@@ -18,7 +18,7 @@ Found a problem or have an idea? [Open an issue on GitHub](https://github.com/mo
 - **Marks on faces.** Point at one face of a part and it gets its own ID (`P9-1`). Copying it gives a full description of the face: which part, which way it looks, where it is and how large it is.
 - **Errors in the Problems panel.** OpenSCAD's errors and warnings appear on the line they are about. The last shape that worked stays on screen.
 - **Export.** Save the whole model as 3MF for your slicer, or one part as STL.
-- **Open in Bambu Studio.** One button makes a 3MF file of the whole model and opens it in Bambu Studio.
+- **Open in Bambu Studio.** One button opens the parts that are shown in Bambu Studio, each as an object of its own.
 - **A viewer for `.scad` files.** Open a `.scad` file with Sukashi as its editor and its tab is the 3D model, the way a picture opens as a picture.
 - **A window of its own.** A button moves the preview or a viewer into its own window, for example on another screen, and back.
 - **A local API for tools**, off by default: an AI coding agent or a script can read whether the last save built and what an ID stands for.
@@ -77,7 +77,11 @@ The button with the arrow, at the top right of the preview and of every viewer, 
 
 ### Open in Bambu Studio
 
-**Open in Bambu Studio** at the top of the page makes a 3MF file of the whole model and starts Bambu Studio with it. The file is kept with the data of the extension, not among your models; use **Save 3MF** when you want the file itself.
+**Open in Bambu Studio** at the top of the page starts Bambu Studio with the parts that are on screen. Hide the parts you do not want to print first: hidden parts stay behind, and the page says how many went and how many did not.
+
+Every part goes as an STL file of its own, named after the part, so that Bambu Studio gets separate objects with those names. When there are several, Bambu Studio asks _Load these files as a single object with multiple parts?_ Answer **No**, and each part becomes an object that you can lay down with **Auto orient** and spread over the plate with **Arrange**; Bambu Studio does not do either by itself. A part that is made of separate pieces, such as a left and a right leg, arrives as one object: use **Split to objects** on it first. Answer **Yes** to keep the parts where they are in the model, as one object.
+
+The files are kept with the data of the extension, not among your models, and are replaced at the next click for the same model. They carry shapes only, not the colours of the parts. Use **Save 3MF** when you want the whole model as one file.
 
 Sukashi looks for Bambu Studio where it is normally installed: on the `PATH` or as a Flatpak on Linux, in `Applications` on macOS, under `Program Files` on Windows. If yours is somewhere else, put its path in the setting `sukashi.bambuStudioPath`. The button was tried with the Flatpak on Linux; on macOS and Windows it has not been tried on a real computer yet.
 

@@ -1,4 +1,4 @@
-// Finds Bambu Studio on this computer and starts it with a file.
+// Finds Bambu Studio on this computer and starts it with files.
 // It is looked for where its own installers put it; a path in the settings wins over that.
 
 import { spawn } from 'node:child_process';
@@ -6,12 +6,12 @@ import { access } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-/** Stands in the arguments for the file to open. */
+/** Stands in the arguments for the files to open. */
 export const FILE = '{file}';
 
 export interface Program {
   command: string;
-  /** The arguments, with FILE where the file goes. */
+  /** The arguments, with FILE where the files go. */
   args: string[];
 }
 
@@ -120,12 +120,12 @@ export async function findBambuStudio(configured: string, where: Surroundings = 
 }
 
 /**
- * Starts the program with the file and lets it run on its own.
+ * Starts the program with the files and lets it run on its own.
  * Fails when it cannot be started, or when it stops with an error within `settleMs`.
  */
-export function startProgram(program: Program, file: string, settleMs = 1500): Promise<void> {
+export function startProgram(program: Program, files: string[], settleMs = 1500): Promise<void> {
   return new Promise((resolve, reject) => {
-    const args = program.args.map((arg) => (arg === FILE ? file : arg));
+    const args = program.args.flatMap((arg) => (arg === FILE ? files : [arg]));
     const child = spawn(program.command, args, { detached: true, stdio: 'ignore' });
     let timer: NodeJS.Timeout | undefined;
     const finish = (err?: Error): void => {

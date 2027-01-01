@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
-import { Bridge, type BridgeServices, safeFileName } from '../../src/core/bridge';
+import { Bridge, type BridgeServices, partFileNames, safeFileName } from '../../src/core/bridge';
 import { buildTopology, parseStl, triangleNormal } from '../../src/core/faces';
 import { FolderSource, isIgnored, scanScadFiles } from '../../src/core/folder-source';
 import { openIdStore } from '../../src/core/ids';
@@ -266,14 +266,14 @@ function connect(fixed = false): {
       await write(target);
       return target;
     },
-    openInBambuStudio: async (name, write) => {
-      calls.push(`open ${name}`);
+    openInBambuStudio: async (model, parts) => {
+      calls.push(`open ${model}: ${parts.map((part) => part.name).join(', ')}`);
       if (bambuStudioMissing) {
         throw new Error('Bambu Studio was not found.');
       }
-      const target = file(`handed-${name}.3mf`);
-      await write(target);
-      return target;
+      const targets = parts.map((part) => file(`handed-${model}-${part.name}.stl`));
+      await Promise.all(parts.map((part, index) => copyFile(part.mesh, targets[index])));
+      return targets;
     },
     loadView: (modelPath) => views.get(modelPath) ?? null,
     saveView: (modelPath, view) => void views.set(modelPath, view),
@@ -405,25 +405,63 @@ test('the page can ask for what a person can ask for, and nothing else', async (
   }
 });
 
-test('the model is written as 3MF for Bambu Studio, and the page hears how it went', async () => {
+test('the parts go to Bambu Studio as one file each, and the page hears how it went', async () => {
   const { bridge, posts, calls } = connect();
   try {
     await bridge.handle({ type: 'openInBambuStudio' });
     bambuStudioMissing = true;
     await bridge.handle({ type: 'openInBambuStudio' });
-    assert.deepEqual(calls, ['open box', 'open box']);
+    assert.deepEqual(calls, ['open box: base, lid', 'open box: base, lid']);
     assert.deepEqual(
       posts.filter((message) => message.type === 'opened'),
       [
-        { type: 'opened', error: null },
+        { type: 'opened', error: null, sent: 2, left: 0 },
         { type: 'opened', error: 'Bambu Studio was not found.' },
       ],
     );
-    assert.equal((await readFile(file('handed-box.3mf'))).subarray(0, 2).toString(), 'PK');
+    // Each file is the mesh of its part, as the engine wrote it.
+    const parts = session.snapshot().model?.parts ?? [];
+    for (const part of parts) {
+      const mesh = session.meshFile(part.hash);
+      assert.ok(mesh);
+      assert.deepEqual(await readFile(file(`handed-box-${part.name}.stl`)), await readFile(mesh));
+    }
   } finally {
     bambuStudioMissing = false;
     bridge.dispose();
   }
+});
+
+test('only the parts that are shown go to Bambu Studio', async () => {
+  const { bridge, posts, calls } = connect();
+  try {
+    await bridge.handle({ type: 'openInBambuStudio', only: ['lid', 'not a part'] });
+    await bridge.handle({ type: 'openInBambuStudio', only: [] });
+    await bridge.handle({ type: 'openInBambuStudio', only: 'lid' }); // not a list: all of them
+    assert.deepEqual(calls, ['open box: lid', 'open box: base, lid']);
+    assert.deepEqual(
+      posts.filter((message) => message.type === 'opened'),
+      [
+        { type: 'opened', error: null, sent: 1, left: 1 },
+        { type: 'opened', error: 'No part is shown.' },
+        { type: 'opened', error: null, sent: 2, left: 0 },
+      ],
+    );
+  } finally {
+    bridge.dispose();
+  }
+});
+
+test('parts get file names that can stand side by side in one folder', () => {
+  assert.deepEqual(partFileNames(['lid', 'Lid', 'a/b', 'a:b', '', 'lid']), [
+    'lid',
+    'Lid (2)',
+    'a_b',
+    'a_b (2)',
+    'part',
+    'lid (3)',
+  ]);
+  assert.equal(partFileNames(['長'.repeat(200)])[0].length, 80);
 });
 
 test('a part is saved as STL and the model as 3MF, where the user says', async () => {

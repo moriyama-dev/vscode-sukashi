@@ -6,7 +6,7 @@
 // messages from the page arrive as POSTs. Everything behind that is the real
 // thing: the same session, the same bridge, the same page and script.
 
-import { mkdir, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -39,6 +39,8 @@ export interface Harness {
   copied(): string | null;
   /** The files written through a save dialog, in order. */
   saved(): string[];
+  /** The files of each hand-over to Bambu Studio, oldest first. */
+  handed(): string[][];
   /** Where the window button asked to be moved, in order. */
   moves(): string[];
   close(): Promise<void>;
@@ -117,6 +119,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
   let ui: UiPrefs = { ...DEFAULT_UI };
   let copied: string | null = null;
   const saved: string[] = [];
+  const handed: string[][] = [];
   const moves: string[] = [];
   const bridges = new Map<string, Bridge>();
 
@@ -143,12 +146,14 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
           saved.push(target);
           return target;
         },
-        openInBambuStudio: async (name, write) => {
-          await mkdir(options.saveDir, { recursive: true });
-          const target = path.join(options.saveDir, `handed-${name}.3mf`);
-          await write(target);
-          saved.push(target);
-          return target;
+        openInBambuStudio: async (model, parts) => {
+          const folder = path.join(options.saveDir, `handed-${model}`);
+          await rm(folder, { recursive: true, force: true });
+          await mkdir(folder, { recursive: true });
+          const targets = parts.map((part) => path.join(folder, `${part.name}.stl`));
+          await Promise.all(parts.map((part, index) => copyFile(part.mesh, targets[index])));
+          handed.push(targets);
+          return targets;
         },
         loadView: (modelPath) => views.get(modelPath) ?? null,
         saveView: (modelPath, view) => void views.set(modelPath, view),
@@ -245,6 +250,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
     session,
     copied: () => copied,
     saved: () => [...saved],
+    handed: () => handed.map((files) => [...files]),
     moves: () => [...moves],
     close: async () => {
       for (const bridge of bridges.values()) {

@@ -10,6 +10,12 @@ import type { HostMessage, SavedView, Snapshot, UiPrefs, Vec3, WindowPlace } fro
 import type { Session } from './session';
 import { isRecord, type Log } from './state-file';
 
+/** A part to hand to another program: the name its file gets (without the ending) and the mesh to copy. */
+export interface PartFile {
+  name: string;
+  mesh: string;
+}
+
 export interface BridgeServices {
   copy(text: string): Promise<boolean>;
   /** Asks where to save, then writes there. Returns the place, or null when the user cancelled. */
@@ -17,8 +23,11 @@ export interface BridgeServices {
     suggested: { name: string; ext: 'stl' | '3mf'; near: string },
     write: (target: string) => Promise<void>,
   ): Promise<string | null>;
-  /** Writes the model where Bambu Studio can read it, then starts Bambu Studio with it. Returns the place. */
-  openInBambuStudio(name: string, write: (target: string) => Promise<void>): Promise<string>;
+  /**
+   * Puts the parts where Bambu Studio can read them, one STL file each, then starts Bambu Studio
+   * with them. `model` names the folder they go into. Returns the files.
+   */
+  openInBambuStudio(model: string, parts: PartFile[]): Promise<string[]>;
   loadView(modelPath: string): SavedView | null;
   saveView(modelPath: string, view: SavedView): void;
   saveUi(ui: UiPrefs): void;
@@ -66,6 +75,23 @@ export function safeFileName(name: string): string {
     .replace(/^\.+/, '')
     .trim();
   return cleaned || 'part';
+}
+
+/**
+ * File names (without ending) for parts that go into one folder: safe, not too long, and
+ * different from each other even where capital letters do not count.
+ */
+export function partFileNames(names: string[]): string[] {
+  const taken = new Set<string>();
+  return names.map((name) => {
+    const base = safeFileName(name).slice(0, 80).trim() || 'part';
+    let candidate = base;
+    for (let n = 2; taken.has(candidate.toLowerCase()); n++) {
+      candidate = `${base} (${n})`;
+    }
+    taken.add(candidate.toLowerCase());
+    return candidate;
+  });
 }
 
 /** The name of a model's file without its ending, safe as a file name. */
@@ -185,7 +211,7 @@ export class Bridge {
         await this.export3mf();
         return;
       case 'openInBambuStudio':
-        await this.openInBambuStudio();
+        await this.openInBambuStudio(isStrings(message.only) ? message.only : null);
         return;
       case 'addMark':
         if (typeof message.part === 'string' && typeof message.hash === 'string' && isVec3(message.point)) {
@@ -240,18 +266,34 @@ export class Bridge {
     }
   }
 
-  private async openInBambuStudio(): Promise<void> {
+  /**
+   * Hands parts to Bambu Studio, each as a file of its own, so that they arrive as separate
+   * objects that can be laid down one by one. `only` names the parts to hand over; null is all.
+   */
+  private async openInBambuStudio(only: string[] | null): Promise<void> {
     const model = this.session.snapshot().model;
     if (!model) {
       this.post({ type: 'opened', error: 'No model has been built yet.' });
       return;
     }
+    const wanted = only ? model.parts.filter((part) => only.includes(part.name)) : model.parts;
+    if (!wanted.length) {
+      this.post({ type: 'opened', error: 'No part is shown.' });
+      return;
+    }
     try {
-      const opened = await this.services.openInBambuStudio(modelName(model.path), (target) =>
-        this.session.exportModel(target),
-      );
-      this.log(`Bambu Studio was started with ${opened}`);
-      this.post({ type: 'opened', error: null });
+      const names = partFileNames(wanted.map((part) => part.name));
+      const parts: PartFile[] = [];
+      for (const [index, part] of wanted.entries()) {
+        const mesh = this.session.meshFile(part.hash);
+        if (!mesh) {
+          throw new Error(`The mesh of ${part.name} is missing.`);
+        }
+        parts.push({ name: names[index], mesh });
+      }
+      const opened = await this.services.openInBambuStudio(modelName(model.path), parts);
+      this.log(`Bambu Studio was started with ${opened.length} file(s) in ${path.dirname(opened[0] ?? '')}`);
+      this.post({ type: 'opened', error: null, sent: wanted.length, left: model.parts.length - wanted.length });
     } catch (err) {
       this.post({ type: 'opened', error: (err as Error).message });
     }

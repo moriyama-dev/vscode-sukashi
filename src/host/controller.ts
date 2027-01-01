@@ -4,7 +4,7 @@
 // the local API), so the extension costs nothing until then.
 
 import { randomBytes } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import * as vscode from 'vscode';
 
@@ -139,8 +139,8 @@ export class Controller implements vscode.Disposable {
   /** Finds and starts Bambu Studio. The tests replace it, so that they do not open a program on the person's screen. */
   bambuStudio: {
     find(configured: string): Promise<Program | null>;
-    start(program: Program, file: string): Promise<void>;
-  } = { find: (configured) => findBambuStudio(configured), start: (program, file) => startProgram(program, file) };
+    start(program: Program, files: string[]): Promise<void>;
+  } = { find: (configured) => findBambuStudio(configured), start: (program, files) => startProgram(program, files) };
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -763,7 +763,7 @@ export class Controller implements vscode.Disposable {
         );
         return file;
       },
-      openInBambuStudio: async (name, write) => {
+      openInBambuStudio: async (model, parts) => {
         const configured = vscode.workspace.getConfiguration('sukashi').get<string>('bambuStudioPath', '').trim();
         const program = await this.bambuStudio.find(configured);
         if (!program) {
@@ -782,22 +782,26 @@ export class Controller implements vscode.Disposable {
                   ),
           );
         }
-        // One file per model name, written again on every click. It is kept with the
-        // extension's own data, so that nothing appears among the user's files.
-        const folder = path.join(this.context.globalStorageUri.fsPath, 'bambu-studio');
-        await mkdir(folder, { recursive: true });
-        const file = path.join(folder, `${name}.3mf`);
+        // One folder per model name, filled again on every click, with one file per part:
+        // Bambu Studio names each object after its file. It is kept with the extension's
+        // own data, so that nothing appears among the user's files.
+        const root = path.join(this.context.globalStorageUri.fsPath, 'bambu-studio');
+        const folder = path.join(root, model);
+        const files = parts.map((part) => path.join(folder, `${part.name}.stl`));
         await vscode.window.withProgress(
           {
             location: vscode.ProgressLocation.Window,
-            title: vscode.l10n.t('Sukashi: opening {0} in Bambu Studio', path.basename(file)),
+            title: vscode.l10n.t('Sukashi: opening {0} in Bambu Studio', model),
           },
           async () => {
-            await write(file);
-            await this.bambuStudio.start(program, file);
+            await rm(folder, { recursive: true, force: true });
+            await rm(path.join(root, `${model}.3mf`), { force: true }); // what version 0.2.0 wrote
+            await mkdir(folder, { recursive: true });
+            await Promise.all(parts.map((part, index) => copyFile(part.mesh, files[index])));
+            await this.bambuStudio.start(program, files);
           },
         );
-        return file;
+        return files;
       },
       loadView: (modelPath) => this.views()[modelPath] ?? null,
       saveView: (modelPath, view) => {

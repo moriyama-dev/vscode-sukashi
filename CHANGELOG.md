@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 - 2026-12-31
+
+- **Open in Bambu Studio** now hands over the parts that are shown, not the whole model: hide what you do not want to print, and the rest goes. Every part goes as an STL file of its own, named after the part, so that Bambu Studio gets separate objects that can be laid down one by one. Before, all parts arrived as one object in one 3MF file. **Save 3MF** is as it was.
+
 ## 0.2.0 - 2026-12-31
 
 - **Open in Bambu Studio**: a button in the preview makes a 3MF file of the whole model and opens it in Bambu Studio. `sukashi.bambuStudioPath` says where Bambu Studio is when Sukashi does not find it.

@@ -118,7 +118,8 @@ export type HostMessage =
   | { type: 'face'; part: string; hash: string; n: number; triangles: Uint32Array | null }
   | { type: 'copied'; text: string; ok: boolean }
   | { type: 'saved'; what: 'stl' | '3mf'; path: string | null; error: string | null }
-  | { type: 'opened'; error: string | null }
+  /** `sent` parts went to Bambu Studio and `left` parts of the model stayed behind. */
+  | { type: 'opened'; error: string | null; sent?: number; left?: number }
   | { type: 'floating'; floating: boolean };
 
 export type ViewerMessage =
@@ -133,7 +134,8 @@ export type ViewerMessage =
   | { type: 'copy'; text: string }
   | { type: 'saveStl'; hash: string; name: string }
   | { type: 'export3mf' }
-  | { type: 'openInBambuStudio' }
+  /** `only` names the parts to hand over: the ones that are shown. Without it, all of them. */
+  | { type: 'openInBambuStudio'; only?: string[] }
   | { type: 'move'; to: WindowPlace }
   | { type: 'addMark'; part: string; hash: string; triangle: number; point: Vec3 }
   | { type: 'removeMark'; part: string; n: number };

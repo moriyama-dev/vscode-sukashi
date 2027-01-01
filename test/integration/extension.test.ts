@@ -2,7 +2,7 @@
 // the way a user gets it, and driven through its commands and settings.
 
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import * as vscode from 'vscode';
@@ -21,7 +21,7 @@ interface Sukashi {
   writeClipboard: (text: string) => Thenable<void>;
   bambuStudio: {
     find(configured: string): Promise<Program | null>;
-    start(program: Program, file: string): Promise<void>;
+    start(program: Program, files: string[]): Promise<void>;
   };
   viewerOf(uri: vscode.Uri): {
     snapshot(): Snapshot | null;
@@ -279,9 +279,9 @@ describe('Sukashi in VS Code', () => {
     assert.equal(state()?.marks.length, 0);
   });
 
-  it('writes a 3MF file for Bambu Studio and starts it with that file', async () => {
+  it('writes one file per part for Bambu Studio and starts it with those files', async () => {
     // A stand-in takes the place of Bambu Studio, so that nothing opens on the screen.
-    const started: string[] = [];
+    const started: { program: string; files: string[] }[] = [];
     const settings: string[] = [];
     const original = sukashi.bambuStudio;
     let installed = true;
@@ -290,8 +290,8 @@ describe('Sukashi in VS Code', () => {
         settings.push(configured);
         return Promise.resolve(installed ? { command: 'stand-in', args: ['--open', '{file}'] } : null);
       },
-      start: (program, target) => {
-        started.push(`${program.command} ${program.args.join(' ')} <- ${target}`);
+      start: (program, files) => {
+        started.push({ program: `${program.command} ${program.args.join(' ')}`, files });
         return Promise.resolve();
       },
     };
@@ -299,15 +299,34 @@ describe('Sukashi in VS Code', () => {
       await sukashi.fromPage({ type: 'openInBambuStudio' });
       assert.deepEqual(settings, [''], 'no path is set, so Sukashi looks for Bambu Studio itself');
       assert.equal(started.length, 1);
-      const target = started[0].split(' <- ')[1];
-      assert.equal(started[0], `stand-in --open {file} <- ${target}`);
-      assert.equal(path.basename(target), 'enclosure.3mf');
-      assert.notEqual(path.dirname(target), path.dirname(file('enclosure.scad')), 'not among the models');
-      assert.equal((await readFile(target)).subarray(0, 2).toString(), 'PK');
+      assert.equal(started[0].program, 'stand-in --open {file}');
+      const folder = path.dirname(started[0].files[0]);
+      assert.equal(path.basename(folder), 'enclosure');
+      assert.notEqual(folder, path.dirname(file('enclosure.scad')), 'not among the models');
+      const names = state()?.model?.parts.map((part) => `${part.name}.stl`) ?? [];
+      assert.ok(names.length > 1);
+      assert.deepEqual(
+        started[0].files.map((target) => path.relative(folder, target)),
+        names,
+        'every part has a file of its own, named after the part',
+      );
+      for (const target of started[0].files) {
+        const bytes = await readFile(target);
+        assert.equal(bytes.length, 84 + bytes.readUInt32LE(80) * 50, 'a binary STL');
+      }
+
+      // Only the parts that are shown go, and what an earlier click left behind is cleared away.
+      await sukashi.fromPage({ type: 'openInBambuStudio', only: ['lid', 'pcb'] });
+      assert.equal(started.length, 2);
+      assert.deepEqual(
+        started[1].files.map((target) => path.relative(folder, target)),
+        ['lid.stl', 'pcb.stl'],
+      );
+      assert.deepEqual((await readdir(folder)).sort(), ['lid.stl', 'pcb.stl']);
 
       installed = false;
       await sukashi.fromPage({ type: 'openInBambuStudio' });
-      assert.equal(started.length, 1, 'nothing is started when Bambu Studio is not found');
+      assert.equal(started.length, 2, 'nothing is started when Bambu Studio is not found');
     } finally {
       sukashi.bambuStudio = original;
     }

@@ -13,7 +13,8 @@ export const STRINGS = {
   'export.3mf': 'Save 3MF',
   'export.3mf.title': 'Save the whole model as one 3MF file, for a slicer',
   'open.bambu': 'Open in Bambu Studio',
-  'open.bambu.title': 'Make a 3MF file of the whole model and open it in Bambu Studio',
+  'open.bambu.title':
+    'Open the parts that are shown in Bambu Studio, each as an object of its own.\nIf Bambu Studio asks whether to load them as a single object, answer No to lay them down one by one.',
   'window.new': 'Move to New Window',
   'window.main': 'Move Back to Main Window',
   settings: 'Settings',
@@ -150,6 +151,8 @@ export const STRINGS = {
   'hint.copy.failed': 'Could not copy: {0}',
   'hint.saved': 'Saved: {0}',
   'hint.opened': 'Handed to Bambu Studio. Its window opens in a moment.',
+  'hint.opened.some': 'Handed the shown parts ({0}) to Bambu Studio. The hidden ones ({1}) were left out.',
+  'hint.bambu.none': 'No part is shown, so there is nothing to open in Bambu Studio.',
   'hint.marked': 'Marked {0}. Press its ID in the parts list to copy it.',
   'hint.mark.miss': 'Click on a part to mark a face',
   'part.show.title': 'Show or hide',

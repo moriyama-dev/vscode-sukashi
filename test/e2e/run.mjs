@@ -489,6 +489,19 @@ try {
   assert.equal((await partState('case')).glass, true);
   ok('the parts list hides and fades parts too');
 
+  // Bambu Studio gets what is on screen: every shown part as a file of its own, the hidden one not.
+  await page.locator('#btn-bambu').click();
+  const shownParts = await waitFor(() => harness.handed().at(-1), 'the files for Bambu Studio');
+  assert.equal(shownParts.length, 8);
+  assert.equal(shownParts.includes(path.join(path.dirname(shownParts[0]), 'lid.stl')), false);
+  assert.equal(shownParts.includes(path.join(path.dirname(shownParts[0]), 'case.stl')), true, 'a faded part is shown');
+  assert.equal(path.basename(path.dirname(shownParts[0])), 'handed-enclosure');
+  await waitForText(
+    '#modes',
+    /表示しているパーツ（8 個）を Bambu Studio に渡しました。隠している 1 個は渡していません。/,
+  );
+  ok('only the parts that are shown are handed to Bambu Studio');
+
   // Edit the file: same page, same camera, same hidden parts, same pinned centre, same marks.
   const pinSpot = await api(() => window.__sukashi.findPickPoint('pcb'));
   await page.mouse.dblclick(pinSpot.x, pinSpot.y);
@@ -592,15 +605,28 @@ try {
 
   // The button for Bambu Studio: the page asks, and says so when the model was handed over.
   assert.equal(await text('#btn-bambu'), 'Bambu Studio で開く');
+  const handovers = harness.handed().length;
   await page.locator('#btn-bambu').click();
   const handed = await waitFor(
-    () => harness.saved().find((file) => path.basename(file) === 'handed-second.3mf'),
+    () => (harness.handed().length > handovers ? harness.handed().at(-1) : null),
     'the file for Bambu Studio',
   );
-  assert.equal((await readFile(handed)).subarray(0, 2).toString(), 'PK');
-  await waitForText('#modes', /Bambu Studio に渡しました/);
+  assert.deepEqual(
+    handed.map((file) => path.relative(path.dirname(path.dirname(file)), file)),
+    [path.join('handed-second', 'second.stl')],
+  );
+  const handedBytes = await readFile(handed[0]);
+  assert.equal(handedBytes.length, 84 + handedBytes.readUInt32LE(80) * 50);
+  await waitForText('#modes', /^Bambu Studio に渡しました/);
   assert.equal(await page.locator('#btn-bambu').isDisabled(), false);
   await shot('11b-bambu-studio');
+  // With nothing on screen there is nothing to hand over, and the page says so itself.
+  await page.locator('#parts li[data-name="second"] input').uncheck();
+  await page.locator('#btn-bambu').click();
+  await waitForText('#modes', /表示しているパーツが無い/);
+  assert.equal(harness.handed().length, handovers + 1);
+  assert.equal(await page.locator('#btn-bambu').isDisabled(), false);
+  await page.locator('#parts li[data-name="second"] input').check();
   ok('the model is handed to Bambu Studio with one click');
 
   // Other pages must not be able to drive the preview.

@@ -116,25 +116,26 @@ async function standIn(name: string, then: string): Promise<{ script: string; no
   return { script, note };
 }
 
-test('the program is started with the file and left running', async () => {
+test('the program is started with the files and left running', async () => {
   const { script, note } = await standIn('stays', 'setTimeout(() => {}, 3000);');
   const started = Date.now();
-  await startProgram({ command: process.execPath, args: [script, '--open', FILE, 'last'] }, '/models/my box.3mf', 400);
+  const files = ['/models/box/my lid.stl', '/models/box/脚.stl'];
+  await startProgram({ command: process.execPath, args: [script, '--open', FILE, 'last'] }, files, 400);
   assert.ok(Date.now() - started < 2500, 'it does not wait for the program to end');
-  assert.deepEqual(JSON.parse(await readFile(note, 'utf8')), ['--open', '/models/my box.3mf', 'last']);
+  assert.deepEqual(JSON.parse(await readFile(note, 'utf8')), ['--open', ...files, 'last']);
 });
 
 test('a program that hands the file on and ends is fine too', async () => {
   const { script, note } = await standIn('hands-on', '');
-  await startProgram({ command: process.execPath, args: [script, FILE] }, 'a.3mf', 5000);
-  assert.deepEqual(JSON.parse(await readFile(note, 'utf8')), ['a.3mf']);
+  await startProgram({ command: process.execPath, args: [script, FILE] }, ['a.stl'], 5000);
+  assert.deepEqual(JSON.parse(await readFile(note, 'utf8')), ['a.stl']);
 });
 
 test('a program that is missing, or stops with an error at once, is reported', async () => {
-  await assert.rejects(startProgram({ command: path.join(dir, 'not-there'), args: [FILE] }, 'a.3mf', 400), /ENOENT/);
+  await assert.rejects(startProgram({ command: path.join(dir, 'not-there'), args: [FILE] }, ['a.stl'], 400), /ENOENT/);
   const { script } = await standIn('fails', 'process.exit(3);');
   await assert.rejects(
-    startProgram({ command: process.execPath, args: [script, FILE] }, 'a.3mf', 5000),
+    startProgram({ command: process.execPath, args: [script, FILE] }, ['a.stl'], 5000),
     /stopped at once \(exit code 3\)/,
   );
 });
