@@ -546,10 +546,7 @@ try {
   await printer.selectOption('a1');
   await summary(/^印刷ジョブ 1 件・パーツ \d+ 個・渡したジョブ 0 \/ 1$/);
   assert.match(await text('#print .printer-box .room'), /256 × 256 × 256 mm/);
-  assert.equal(
-    await jobs.first().locator('svg polygon').count(),
-    await jobs.first().locator('.job-text ul li').count(),
-  );
+  assert.equal(await jobs.first().locator('svg path').count(), await jobs.first().locator('.job-text ul li').count());
   assert.doesNotMatch(await jobs.first().locator('.job-text ul').textContent(), /lid/, 'the hidden part is not on it');
   await shot('06c-print-a1');
   await printer.selectOption('custom');

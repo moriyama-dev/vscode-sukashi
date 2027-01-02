@@ -818,7 +818,7 @@ input:focus-visible {
 #print-jobs .keep-out {
   fill: color-mix(in srgb, var(--text) 30%, var(--widget));
 }
-#print-jobs polygon {
+#print-jobs path {
   stroke: var(--text);
   stroke-width: 1;
   fill-opacity: 0.85;

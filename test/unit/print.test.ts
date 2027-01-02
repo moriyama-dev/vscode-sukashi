@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -7,6 +7,7 @@ import { parseStl } from '../../src/core/faces';
 import { bestPose, hull, isLabel, type Point, type Pose, splitPieces, turnPoint, UPRIGHT } from '../../src/core/pieces';
 import { fitsBed, GAP, meets, packPlates } from '../../src/core/plates';
 import { openPrintLists, type PartMesh, type PrintLists } from '../../src/core/print-list';
+import { shadow } from '../../src/core/shadow';
 import { write3mf } from '../../src/core/three-mf';
 import { type Bed, bedOf, parsePrintSettings, PRINTERS, type PrintSettings } from '../../src/shared/printers';
 import { build, HELPER, tempDir } from './helpers';
@@ -256,6 +257,67 @@ test('a piece that only fits beside the cutter says that it has to be moved', ()
   checkPlates([block(320, 100)], bed('h2d'));
 });
 
+/** The area inside loops, holes taken off (they run the other way round). */
+const areaOf = (loops: Point[][]): number =>
+  Math.abs(
+    loops.reduce(
+      (sum, loop) =>
+        sum +
+        loop.reduce(
+          (part, [x, y], i) => part + x * loop[(i + 1) % loop.length][1] - loop[(i + 1) % loop.length][0] * y,
+          0,
+        ) /
+          2,
+      0,
+    ),
+  );
+
+test('the picture of a piece is its true shape seen from above, with its holes', async () => {
+  const result = await build(
+    dir,
+    'shapes.scad',
+    `${HELPER}
+part("frame") difference() { cube([60, 40, 5]); translate([10, 10, -1]) cube([40, 20, 7]); }
+part("ramp") linear_extrude(4) polygon([[0, 0], [80, 0], [0, 50]]);
+part("post") translate([200, 100, 0]) cube([8, 8, 30]);
+`,
+  );
+  assert.ok(result.ok, result.ok ? '' : result.error);
+  const mesh = async (name: string): Promise<Float32Array> =>
+    parseStl(await readFile(path.join(dir, `${result.parts.find((part) => part.name === name)?.hash}.stl`)));
+  const extent = (loops: Point[][], k: number): number[] => {
+    const values = loops.flat().map((point) => point[k]);
+    return [Math.min(...values), Math.max(...values)];
+  };
+
+  // A frame is a ring: the hole is a loop of its own, and is not filled.
+  const frame = shadow(await mesh('frame'), UPRIGHT);
+  assert.equal(frame.length, 2);
+  assert.deepEqual(
+    frame.map((loop) => loop.length),
+    [4, 4],
+  );
+  near(areaOf(frame), 60 * 40 - 40 * 20, 'the area of the frame');
+  // It lies around the middle of its box, wherever it was in the model.
+  assert.deepEqual(extent(frame, 0), [-30, 30]);
+  assert.deepEqual(extent(frame, 1), [-20, 20]);
+  const post = shadow(await mesh('post'), UPRIGHT);
+  assert.deepEqual(extent(post, 0), [-4, 4]);
+
+  // A slanted edge is one straight line, not the steps of the grid, and the hull's missing corner stays missing.
+  const ramp = shadow(await mesh('ramp'), UPRIGHT);
+  assert.equal(ramp.length, 1);
+  assert.ok(ramp[0].length <= 6, `${ramp[0].length} points for a triangle`);
+  const area = areaOf(ramp);
+  assert.ok(area >= 2000 && area < 2000 * 1.05, `the area of the ramp is ${area}`);
+
+  // Lying on its side, the frame is a bar.
+  const side = shadow(await mesh('frame'), [1, 0, 0, 0, 0, -1, 0, 1, 0]);
+  assert.equal(side.length, 1);
+  near(areaOf(side), 60 * 5, 'the area of the frame seen from its side');
+  assert.deepEqual(shadow(new Float32Array(0), UPRIGHT), []);
+});
+
 test('a 3MF file carries each piece with its name, turned and in its place', async () => {
   const rail = bestPose(meshes.rail, true, anything);
   const ball = bestPose(meshes.ball, true, anything);
@@ -303,7 +365,28 @@ test('a list is kept with its meshes, and remembers what was sent', async () => 
     ['mast'],
   );
   assert.deepEqual(made.tooBig[0].size, { width: 20, depth: 20, height: 400 });
+  // Every piece comes with its picture. A leg lies flat: 10 mm by 60 mm, drawn at most half a grid cell wider.
+  const pieces = made.jobs.flatMap((job) => job.pieces);
+  assert.ok(pieces.every((piece) => piece.shape.length >= 1));
+  for (const leg of pieces.filter((piece) => piece.part === 'legs')) {
+    const area = areaOf(leg.shape);
+    assert.ok(area >= 600 && area < 600 * 1.08, `the area of a leg is ${area}`);
+  }
   await lists.sent('/m/a.scad', made.jobs[0].id);
+
+  // A list that was made before there were pictures gets them when it is read.
+  const listFile = path.join(root, (await readdir(root))[0], 'list.json');
+  const before041 = JSON.parse(await readFile(listFile, 'utf8')) as { jobs: { pieces: { shape?: unknown }[] }[] };
+  for (const piece of before041.jobs.flatMap((job) => job.pieces)) {
+    delete piece.shape;
+  }
+  await writeFile(listFile, JSON.stringify(before041));
+  const upgraded = await openPrintLists(root).get('/m/a.scad', settings('a1'));
+  assert.deepEqual(
+    upgraded?.jobs.map((job) => job.pieces.map((piece) => piece.shape)),
+    made.jobs.map((job) => job.pieces.map((piece) => piece.shape)),
+  );
+  assert.match(await readFile(listFile, 'utf8'), /"shape"/);
 
   // Another window, or the next day.
   const later: PrintLists = openPrintLists(root);

@@ -1539,7 +1539,8 @@ function plateView(job: PrintJob, bed: Bed, label: string): SVGSVGElement {
   }
   for (const piece of job.pieces) {
     const part = parts.get(piece.part);
-    const shape = svg('polygon', { points: piece.outline.map(([x, y]) => `${x},${bed.depth - y}`).join(' ') });
+    const loops = piece.shape.map((loop) => `M${loop.map(([x, y]) => `${x},${bed.depth - y}`).join('L')}Z`);
+    const shape = svg('path', { d: loops.join(''), 'fill-rule': 'evenodd' });
     shape.style.fill = part ? `#${part.color.getHexString()}` : 'var(--muted)';
     const title = svg('title', {});
     title.textContent = pieceText(piece);

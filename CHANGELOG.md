@@ -3,6 +3,7 @@
 ## 0.4.1 - 2027-01-01
 
 - The print jobs have a button of their own, **Print Jobs**, left of **Open in Bambu Studio**. **Open in Bambu Studio** hands over the shown parts at once again, as in 0.3.0, and **Hand over without dividing** is gone from the list of jobs.
+- The picture of a print job shows every piece in its true shape seen from above, with its holes, as Bambu Studio will show it. Before, it showed the hull around the piece, so that a frame looked like a filled plate. Lists that were made before get their pictures when they are opened.
 
 ## 0.4.0 - 2027-01-01
 

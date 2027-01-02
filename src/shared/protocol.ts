@@ -108,8 +108,10 @@ export interface PrintPiece {
   /** What it is called in the slicer: the part's name, with a number when the part falls into several pieces. */
   name: string;
   size: PrinterSize;
-  /** Its outline on the bed seen from above, in mm from the front left corner. */
+  /** The hull around it on the bed seen from above, in mm from the front left corner. */
   outline: [x: number, y: number][];
+  /** What it covers on the bed, as loops of points. A loop inside another one is a hole. */
+  shape: [x: number, y: number][][];
 }
 
 /** One plate: what is printed in one go. */

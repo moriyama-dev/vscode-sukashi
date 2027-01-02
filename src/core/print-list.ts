@@ -15,6 +15,7 @@ import type { PrintList } from '../shared/protocol';
 import { parseStl } from './faces';
 import { bestPose, isLabel, LABEL, type Point, type Pose, splitPieces, type Turn } from './pieces';
 import { fitsBed, packPlates, type Plate } from './plates';
+import { shadow } from './shadow';
 import { isRecord, type Log, readState, serial, stateWriter } from './state-file';
 import { write3mf } from './three-mf';
 
@@ -33,7 +34,10 @@ interface StoredPiece extends Source {
   size: PrinterSize;
   turn: Turn;
   at: Point;
+  /** The hull it was placed by. */
   outline: Point[];
+  /** What it covers on the bed: loops, holes among them. Lists of 0.4.1 and before have none until they are read. */
+  shape?: Point[][];
 }
 
 interface StoredJob {
@@ -227,6 +231,33 @@ export function openPrintLists(root: string, log: Log = () => {}): PrintLists {
     return { ...stored, settings, jobs: [...done, ...planned.jobs], tooBig: planned.tooBig };
   }
 
+  /** Draws the pieces that have no picture yet. True when there was one. */
+  async function drawn(stored: Stored): Promise<boolean> {
+    const read = reader(stored.model);
+    const known = new Map<string, Point[][]>(); // the same shape lying the same way is drawn once
+    let changed = false;
+    for (const piece of stored.jobs.flatMap((job) => job.pieces)) {
+      if (piece.shape) {
+        continue;
+      }
+      const key = `${piece.hash} ${piece.piece} ${piece.turn.join(' ')}`;
+      let loops = known.get(key);
+      if (!loops) {
+        try {
+          loops = shadow(await read.mesh(piece), piece.turn);
+        } catch (err) {
+          log(`no picture of ${piece.name}: ${(err as Error).message}`);
+          loops = [];
+        }
+        known.set(key, loops);
+        await breathe();
+      }
+      piece.shape = loops.map((loop) => loop.map(([x, y]): Point => [round(x + piece.at[0]), round(y + piece.at[1])]));
+      changed = true;
+    }
+    return changed;
+  }
+
   const view = (stored: Stored): PrintList => ({
     parts: stored.parts,
     jobs: stored.jobs.map((job) => ({
@@ -234,7 +265,13 @@ export function openPrintLists(root: string, log: Log = () => {}): PrintLists {
       nudge: job.nudge,
       sentAt: job.sentAt,
       height: Math.max(...job.pieces.map((piece) => piece.size.height)),
-      pieces: job.pieces.map(({ part, name, size, outline }) => ({ part, name, size, outline })),
+      pieces: job.pieces.map(({ part, name, size, outline, shape }) => ({
+        part,
+        name,
+        size,
+        outline,
+        shape: shape?.length ? shape : [outline],
+      })),
     })),
     tooBig: stored.tooBig.map(({ name, size }) => ({ name, size })),
   });
@@ -265,6 +302,9 @@ export function openPrintLists(root: string, log: Log = () => {}): PrintLists {
         const open = stored && (stored.tooBig.length > 0 || stored.jobs.some((job) => !job.sentAt));
         if (stored && open && bed && !sameSettings(stored.settings, settings)) {
           stored = await again(stored, settings, bed);
+          await drawn(stored);
+          await save(stored);
+        } else if (stored && (await drawn(stored))) {
           await save(stored);
         }
         return stored && view(stored);
@@ -293,6 +333,7 @@ export function openPrintLists(root: string, log: Log = () => {}): PrintLists {
           parts: parts.map(({ name, hash }) => ({ name, hash })),
           ...planned,
         };
+        await drawn(stored);
         await save(stored);
         await prune();
         return view(stored);
