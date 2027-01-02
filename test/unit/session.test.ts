@@ -96,7 +96,8 @@ test('a new session is idle; looking at the folder shows the model that was save
 
 test('a saved file takes over while following is on, and not while it is off', async () => {
   await writeFile(file('next.scad'), 'cube(7);\n');
-  const state = await shown('next.scad');
+  // The name changes before the build starts, so wait for the model of this file.
+  const state = await shown('next.scad', (now) => now.model?.parts[0]?.name === 'next');
   assert.deepEqual(
     state.model?.parts.map((part) => part.name),
     ['next'],
