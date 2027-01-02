@@ -12,9 +12,12 @@ export const STRINGS = {
   'path.copy.title': 'Copy the full path of this file\n{0}',
   'export.3mf': 'Save 3MF',
   'export.3mf.title': 'Save the whole model as one 3MF file, for a slicer',
+  'open.print': 'Print Jobs',
+  'open.print.title':
+    'Divide the parts that are shown into print jobs that fit your printer, and open them in Bambu Studio one after another',
   'open.bambu': 'Open in Bambu Studio',
   'open.bambu.title':
-    'Divide the parts that are shown into print jobs that fit your printer, and open them in Bambu Studio one after another',
+    'Open the parts that are shown in Bambu Studio as they are in the model, each as an object of its own.\nIf Bambu Studio asks whether to load them as a single object, answer No to lay them down one by one.',
   'window.new': 'Move to New Window',
   'window.main': 'Move Back to Main Window',
   settings: 'Settings',
@@ -130,9 +133,6 @@ export const STRINGS = {
   'print.toobig.help': 'Divide these parts in the model, or choose a larger printer.',
   'print.clear': 'Delete the list',
   'print.clear.title': 'Forget these print jobs. The model stays as it is.',
-  'print.whole': 'Hand over without dividing',
-  'print.whole.title':
-    'Open all parts that are shown in Bambu Studio at once, as they are in the model, each as an object of its own.\nIf Bambu Studio asks whether to load them as a single object, answer No.',
   'settings.foot': 'With the hints off, the keyboard and the mouse work the same. Press ? for the list of controls.',
   close: 'Close',
   help: 'Controls',
@@ -151,8 +151,10 @@ export const STRINGS = {
   'help.file': 'Press it to choose the file to show',
   'help.path': 'Copy the full path of the file on screen',
   'help.settings': 'Switch following saved files, and the hints on screen (view buttons, part buttons, mouse hints)',
-  'help.bambu':
+  'help.print':
     'Divide the shown parts into print jobs that fit your printer, and open them one after another. The list is kept until you come back.',
+  'help.bambu':
+    'Open all parts that are shown in Bambu Studio at once, as they stand in the model. Nothing is divided or laid down.',
   'help.list': 'Parts list',
   'help.ids.key': 'P1, P2, …',
   'help.ids':
@@ -197,6 +199,7 @@ export const STRINGS = {
   'hint.copied': 'Copied: {0}',
   'hint.copy.failed': 'Could not copy: {0}',
   'hint.saved': 'Saved: {0}',
+  'hint.bambu.none': 'No part is shown, so there is nothing to open in Bambu Studio.',
   'hint.opened': 'Handed to Bambu Studio. Its window opens in a moment.',
   'hint.opened.some': 'Handed the shown parts ({0}) to Bambu Studio. The hidden ones ({1}) were left out.',
   'hint.marked': 'Marked {0}. Press its ID in the parts list to copy it.',

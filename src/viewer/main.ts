@@ -1680,7 +1680,6 @@ function renderPrint(): void {
     }),
   );
   $<HTMLButtonElement>('#print-clear').disabled = waiting || !list;
-  $<HTMLButtonElement>('#print-whole').disabled = waiting || !shownParts().length;
   $<HTMLInputElement>('#print-flat').disabled = waiting;
   $<HTMLInputElement>('#print-split').disabled = waiting;
   for (const { select } of printerBoxes) {
@@ -1702,7 +1701,7 @@ function openPrint(): void {
 
 function closePrint(): void {
   $('#print').hidden = true;
-  $('#btn-bambu').focus();
+  $('#btn-print').focus();
 }
 
 function showPrint(settings: PrintSettings, list: PrintList | null, error: string | null): void {
@@ -1718,7 +1717,17 @@ function showPrint(settings: PrintSettings, list: PrintList | null, error: strin
   renderPrint();
 }
 
-$('#btn-bambu').addEventListener('click', openPrint);
+$('#btn-print').addEventListener('click', openPrint);
+$('#btn-bambu').addEventListener('click', () => {
+  // What is on screen is what goes, as it stands in the model: hidden parts stay behind.
+  const shown = shownParts();
+  if (!shown.length) {
+    hint(t('hint.bambu.none'));
+    return;
+  }
+  $<HTMLButtonElement>('#btn-bambu').disabled = true; // until the extension answers
+  send({ type: 'openInBambuStudio', only: shown });
+});
 $('#print-close').addEventListener('click', closePrint);
 $('#print').addEventListener('click', (event) => {
   if (event.target === $('#print')) {
@@ -1735,11 +1744,6 @@ $('#print-remake').addEventListener('click', () => {
 $('#print-clear').addEventListener('click', () => {
   askPrint({ type: 'clearPrint' });
   closePrint();
-});
-$('#print-whole').addEventListener('click', () => {
-  closePrint();
-  $<HTMLButtonElement>('#btn-bambu').disabled = true; // until the extension answers
-  send({ type: 'openInBambuStudio', only: shownParts() });
 });
 
 // ---- file picker -------------------------------------------------------------

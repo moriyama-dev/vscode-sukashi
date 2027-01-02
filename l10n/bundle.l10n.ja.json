@@ -220,7 +220,9 @@
   "Divide these parts in the model, or choose a larger printer.": "モデルの中で分割するか、大きいプリンターを選んでください。",
   "Delete the list": "リストを消す",
   "Forget these print jobs. The model stays as it is.": "この印刷ジョブを消します。モデルはそのままです。",
-  "Hand over without dividing": "分けずに渡す",
-  "Open all parts that are shown in Bambu Studio at once, as they are in the model, each as an object of its own.\nIf Bambu Studio asks whether to load them as a single object, answer No.": "表示しているパーツを全部まとめて、モデルの中の向きのまま、1 個ずつ別のオブジェクトとして Bambu Studio で開きます。\n「一つのオブジェクトとしてロードしますか？」と聞かれたら「いいえ」を選んでください。",
-  "Divide the shown parts into print jobs that fit your printer, and open them one after another. The list is kept until you come back.": "表示しているパーツを、プリンターに入る分ずつの印刷ジョブに分けて、順番に開きます。リストは、あとで戻ってきても残っています。"
+  "Divide the shown parts into print jobs that fit your printer, and open them one after another. The list is kept until you come back.": "表示しているパーツを、プリンターに入る分ずつの印刷ジョブに分けて、順番に開きます。リストは、あとで戻ってきても残っています。",
+  "Print Jobs": "印刷ジョブ",
+  "Open the parts that are shown in Bambu Studio as they are in the model, each as an object of its own.\nIf Bambu Studio asks whether to load them as a single object, answer No to lay them down one by one.": "表示しているパーツを、モデルの中の向きのまま、1 個ずつ別のオブジェクトとして Bambu Studio で開きます。\nBambu Studio に「一つのオブジェクトとしてロードしますか？」と聞かれたら、「いいえ」を選ぶと 1 個ずつ寝かせられます。",
+  "Open all parts that are shown in Bambu Studio at once, as they stand in the model. Nothing is divided or laid down.": "表示しているパーツを、モデルの中の向きのまま、全部まとめて Bambu Studio で開きます。分けたり寝かせたりはしません。",
+  "No part is shown, so there is nothing to open in Bambu Studio.": "表示しているパーツが無いので、Bambu Studio で開くものがありません。"
 }

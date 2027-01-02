@@ -77,7 +77,7 @@ The button with the arrow, at the top right of the preview and of every viewer, 
 
 ### Print with Bambu Studio
 
-**Open in Bambu Studio** at the top of the page divides the parts that are on screen into **print jobs that fit your printer**. Hide the parts you do not want to print first.
+**Print Jobs** at the top of the page divides the parts that are on screen into **print jobs that fit your printer**. Hide the parts you do not want to print first.
 
 1. **Choose your 3D printer.** Once is enough; **Settings** has the same choice. The Bambu Lab printers are in the list, and the size they can print follows from that. For any other printer, enter its width, depth and height.
 2. **Open the jobs one after another.** A job is one plate. Press **Open in Bambu Studio** on the job that says **Next**, print it, then come back for the following one. A job that was handed over shows when.
@@ -92,7 +92,7 @@ Good to know:
 - Bambu Studio keeps its own choice of printer. Set it to the same one.
 - The prime tower of a print in several colours is not taken into account.
 - The colours of the parts are not carried over.
-- **Hand over without dividing** opens all parts that are shown at once, as they stand in the model. When Bambu Studio asks _Load these files as a single object with multiple parts?_, answer **No** to get separate objects.
+- **Open in Bambu Studio** at the top of the page, next to **Print Jobs**, divides nothing: it opens all parts that are shown at once, as they stand in the model. When Bambu Studio asks _Load these files as a single object with multiple parts?_, answer **No** to get separate objects.
 
 The files are kept with the extension's own data, not among your models. For the whole model in one file, use **Save 3MF**.
 

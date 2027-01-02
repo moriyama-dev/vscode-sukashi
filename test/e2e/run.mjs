@@ -518,12 +518,14 @@ try {
   ok('the parts list hides and fades parts too');
 
   // The print list asks for the printer first. Without one the parts can still go as they are.
-  await page.locator('#btn-bambu').click();
+  await page.locator('#btn-print').click();
   assert.match(await text('#print-summary'), /先に、使っている 3D プリンターを選んでください/);
   assert.equal(await page.locator('#print-jobs > li').count(), 0);
   await shot('06b-print-no-printer');
   // Bambu Studio gets what is on screen: every shown part as a file of its own, the hidden one not.
-  await page.locator('#print-whole').click();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#print').isVisible(), false);
+  await page.locator('#btn-bambu').click();
   assert.equal(await page.locator('#print').isVisible(), false);
   const shownParts = await waitFor(() => harness.handed().at(-1), 'the files for Bambu Studio');
   assert.equal(shownParts.length, 8);
@@ -540,7 +542,7 @@ try {
   const printer = page.locator('#print .printer-box select');
   const jobs = page.locator('#print-jobs > li');
   const summary = (pattern) => waitForText('#print-summary', pattern);
-  await page.locator('#btn-bambu').click();
+  await page.locator('#btn-print').click();
   await printer.selectOption('a1');
   await summary(/^印刷ジョブ 1 件・パーツ \d+ 個・渡したジョブ 0 \/ 1$/);
   assert.match(await text('#print .printer-box .room'), /256 × 256 × 256 mm/);
@@ -580,7 +582,7 @@ try {
   assert.equal(await page.locator('#print').isVisible(), false);
   const loaded = await api(() => window.__sukashi.camera());
   await page.locator('#parts li[data-name="pcb"] input').uncheck();
-  await page.locator('#btn-bambu').click();
+  await page.locator('#btn-print').click();
   await summary(new RegExp(`渡したジョブ 1 / ${count}$`));
   assert.equal(await page.locator('#print-stale').isVisible(), true);
   await shot('06e-print-stale');
@@ -724,8 +726,8 @@ try {
   // The button for Bambu Studio: the page asks, and says so when the model was handed over.
   assert.equal(await text('#btn-bambu'), 'Bambu Studio で開く');
   const handovers = harness.handed().length;
+  assert.equal(await text('#btn-print'), '印刷ジョブ');
   await page.locator('#btn-bambu').click();
-  await page.locator('#print-whole').click();
   const handed = await waitFor(
     () => (harness.handed().length > handovers ? harness.handed().at(-1) : null),
     'the file for Bambu Studio',
@@ -740,14 +742,15 @@ try {
   assert.equal(await page.locator('#btn-bambu').isDisabled(), false);
   await shot('11b-bambu-studio');
   // With nothing on screen and no list there is nothing to hand over, and the page says so.
-  await page.locator('#btn-bambu').click();
+  await page.locator('#btn-print').click();
   await waitForText('#print-summary', /^印刷ジョブ 1 件/);
   await page.locator('#print-clear').click();
   await page.locator('#parts li[data-name="second"] input').uncheck();
-  await page.locator('#btn-bambu').click();
+  await page.locator('#btn-print').click();
   await waitForText('#print-summary', /表示しているパーツがない/);
-  assert.equal(await page.locator('#print-whole').isDisabled(), true);
   await page.keyboard.press('Escape');
+  await page.locator('#btn-bambu').click();
+  await waitForText('#modes', /Bambu Studio で開くものがありません/);
   assert.equal(harness.handed().length, handovers + 1);
   assert.equal(await page.locator('#btn-bambu').isDisabled(), false);
   await page.locator('#parts li[data-name="second"] input').check();

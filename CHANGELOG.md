@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 - 2027-01-01
+
+- The print jobs have a button of their own, **Print Jobs**, left of **Open in Bambu Studio**. **Open in Bambu Studio** hands over the shown parts at once again, as in 0.3.0, and **Hand over without dividing** is gone from the list of jobs.
+
 ## 0.4.0 - 2027-01-01
 
 - **Print jobs that fit your printer.** Choose your 3D printer (the Bambu Lab printers are in the list; any other one is entered by its size), and **Open in Bambu Studio** divides the parts that are shown into jobs of one plate each. Parts are laid on a flat side, shapes that do not touch are placed one by one, and what is too large for the printer is listed with its size.
