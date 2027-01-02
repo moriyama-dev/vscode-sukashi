@@ -129,7 +129,6 @@ export class Controller implements vscode.Disposable {
   private disposed = false;
   private pageWaiters: ((webgl: boolean) => void)[] = [];
   private readonly diagnostics = vscode.languages.createDiagnosticCollection('sukashi');
-  private readonly statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 0);
   private readonly subscriptions: vscode.Disposable[] = [];
 
   /** Asks where to save a file. The tests replace it, because a dialog cannot be pressed from a test. */
@@ -152,10 +151,8 @@ export class Controller implements vscode.Disposable {
     private readonly output: vscode.LogOutputChannel,
   ) {
     this.prints = openPrintLists(path.join(context.globalStorageUri.fsPath, 'print-lists'), this.log);
-    this.statusItem.command = 'sukashi.showLog';
     this.subscriptions.push(
       this.diagnostics,
-      this.statusItem,
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, {
         deserializeWebviewPanel: (panel, state: unknown) => {
           const saved = state as { path?: unknown } | null;
@@ -920,7 +917,6 @@ export class Controller implements vscode.Disposable {
     }
     if (!enabled) {
       this.note('');
-      this.statusItem.hide();
       this.stopIfUnused();
       return;
     }
@@ -949,15 +945,8 @@ export class Controller implements vscode.Disposable {
         },
       });
       this.note(`local API listening on http://127.0.0.1:${port}`);
-      this.statusItem.text = `$(radio-tower) Sukashi :${port}`;
-      this.statusItem.tooltip = vscode.l10n.t(
-        'Sukashi answers tools on this computer at http://127.0.0.1:{0} (setting: sukashi.localApi.enabled)',
-        port,
-      );
-      this.statusItem.show();
       void this.ensureSession().catch(() => undefined);
     } catch (err) {
-      this.statusItem.hide();
       if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') {
         // Usually another editor window got there first. It is tried again, so that this window
         // takes over when that one closes.

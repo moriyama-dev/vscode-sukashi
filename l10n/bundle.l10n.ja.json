@@ -179,7 +179,6 @@
   "Show Log": "ログを表示",
   "Sukashi could not start OpenSCAD: {0}": "Sukashi が OpenSCAD を起動できませんでした：{0}",
   "Sukashi: saving {0}": "Sukashi：{0} を保存しています",
-  "Sukashi answers tools on this computer at http://127.0.0.1:{0} (setting: sukashi.localApi.enabled)": "Sukashi が、このパソコンの中のツールに http://127.0.0.1:{0} で応答しています（設定：sukashi.localApi.enabled）",
   "Sukashi cannot listen on port {0}: another program uses it. Choose another port in the setting \"sukashi.localApi.port\".": "Sukashi はポート {0} を使えません（ほかのプログラムが使っています）。設定「sukashi.localApi.port」で別のポートを選んでください。",
   "Bambu Studio was not found at {0}. Check the setting \"sukashi.bambuStudioPath\".": "{0} に Bambu Studio が見つかりません。設定「sukashi.bambuStudioPath」を確かめてください。",
   "Bambu Studio was not found on the computer this folder is on. Use \"Save 3MF\" and open the file on your own computer.": "このフォルダーがあるコンピューターには Bambu Studio が見つかりません。「3MF を保存」で保存して、手元のコンピューターで開いてください。",

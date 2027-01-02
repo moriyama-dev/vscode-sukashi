@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2 - 2027-01-01
+
+- The status bar no longer shows **Sukashi :4780** while the local API is switched on. The API itself is unchanged; the log (**Sukashi: Show Log**) still says when it listens and on which port.
+
 ## 0.4.1 - 2027-01-01
 
 - The print jobs have a button of their own, **Print Jobs**, left of **Open in Bambu Studio**. **Open in Bambu Studio** hands over the shown parts at once again, as in 0.3.0, and **Hand over without dividing** is gone from the list of jobs.
